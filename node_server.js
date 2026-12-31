@@ -1,10 +1,23 @@
 import http from "node:http"
+import fs from "node:fs"
+import { parseEnv } from "node:util"
 import crypto from "node:crypto"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawn, spawnSync } from "node:child_process"
 
 const sazumi_dir = path.dirname(fileURLToPath(import.meta.url))
+function sazumi_load_env() {
+  const envPath = path.join(sazumi_dir, ".env")
+  if (!fs.existsSync(envPath)) return
+  const values = parseEnv(fs.readFileSync(envPath, "utf8"))
+  for (const [key, value] of Object.entries(values)) {
+    if (process.env[key] === undefined || process.env[key] === "") process.env[key] = value
+  }
+}
+
+sazumi_load_env()
+
 const sazumi_port = Number(process.env.PORT || 3003)
 const sazumi_bridge_port = Number(process.env.BRIDGE_PORT || 9456)
 const sazumi_cdp_url = process.env.CDP_URL || ""

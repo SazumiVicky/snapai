@@ -52,8 +52,8 @@ def sazumi_load_jar():
         if data.get("uid"):
             sazumi_state["uid"] = str(data["uid"])
         sazumi_state["jar"] = data.get("cookies", {})
-        sazumi_state["cred_source"] = "env_b64"
-        return "env_b64"
+        sazumi_state["cred_source"] = "env_session"
+        return "env_session"
     sf = os.environ.get("SNAP_SESSION_FILE", "").strip()
     if sf and os.path.exists(sf):
         with open(sf, "r", encoding="utf-8") as f:

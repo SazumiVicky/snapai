@@ -9,6 +9,7 @@
 !/package.json
 !/package-lock.json
 !/README.md
+!/.env
 
 node_modules/
 profile/
@@ -20,5 +21,4 @@ tunnel.log
 *.har
 *.png
 *session*.json
-.env
 .env.*
