@@ -3,34 +3,22 @@ FROM node:24-slim
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-    curl \
-    unzip \
-    fonts-liberation \
-    fonts-noto-core \
-    fonts-noto-color-emoji \
+    python3 \
+    python3-pip \
     ca-certificates \
-    dbus \
  && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /workspace/snapai
-COPY package.json package-lock.json ./
-RUN PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --omit=dev
-RUN node node_modules/playwright-core/cli.js install-deps chromium \
- && curl -fsSL -o /tmp/chrome.zip https://storage.googleapis.com/chrome-for-testing-public/161.0.8219.4/linux64/chrome-linux64.zip \
- && unzip -q /tmp/chrome.zip -d /opt \
- && chmod -R a+rX /opt/chrome-linux64 \
- && ln -sf /opt/chrome-linux64/chrome /usr/local/bin/chromium \
- && rm /tmp/chrome.zip \
- && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY requirements.txt ./
+RUN pip3 install --no-cache-dir --break-system-packages -r requirements.txt
 
-COPY light_server.js start_light.sh ./
-COPY profile/ ./profile/
+COPY package.json node_server.js sazumi_cffi_bridge.py sazumi_export_session.py ./
 
 ENV NODE_ENV=production \
-    PORT=3002 \
+    PORT=3003 \
     HOST=0.0.0.0 \
-    CHROME_PATH=/usr/local/bin/chromium \
-    HEADLESS=1
+    PYTHON_BIN=python3 \
+    DISABLE_CDP_FALLBACK=1
 
-EXPOSE 3002
-CMD ["node", "light_server.js"]
+EXPOSE 3003
+CMD ["node", "node_server.js"]

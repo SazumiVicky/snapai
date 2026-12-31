@@ -1,7 +1,12 @@
 /*
 !/light_server.js
 !/start_light.sh
+!/node_server.js
+!/sazumi_cffi_bridge.py
+!/sazumi_export_session.py
+!/requirements.txt
 !/Dockerfile
+!/Dockerfile.chrome
 !/.gitignore
 !/.dockerignore
 !/package.json
@@ -11,11 +16,15 @@
 
 node_modules/
 profile.bak/
+research/
 *.log
 *.pid
 tunnel.log
 *.har
 *.png
+*session*.json
+.env
+.env.*
 HAR_FINDINGS.md
 cap-*
 /front.sh
