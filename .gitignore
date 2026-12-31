@@ -1,20 +1,17 @@
 /*
-!/light_server.js
-!/start_light.sh
 !/node_server.js
 !/sazumi_cffi_bridge.py
 !/sazumi_export_session.py
 !/requirements.txt
 !/Dockerfile
-!/Dockerfile.chrome
 !/.gitignore
 !/.dockerignore
 !/package.json
 !/package-lock.json
 !/README.md
-!/profile/
 
 node_modules/
+profile/
 profile.bak/
 research/
 *.log
@@ -25,37 +22,3 @@ tunnel.log
 *session*.json
 .env
 .env.*
-HAR_FINDINGS.md
-cap-*
-/front.sh
-/start.sh
-/server.js
-
-/profile/**/[Cc]ache/
-/profile/Default/Cache/
-/profile/Default/Code Cache/
-/profile/Default/GPUCache/
-/profile/Default/Service Worker/CacheStorage/
-/profile/Default/Service Worker/ScriptCache/
-/profile/GrCache/
-/profile/GPUPersistentCache/
-/profile/ShaderCache/
-/profile/component_crx_cache/
-/profile/extensions_crx_cache/
-/profile/Safe Browsing/
-/profile/CertificateRevocation/
-/profile/Crashpad/
-/profile/BrowserMetrics/
-/profile/BrowserMetrics*.pma
-
-/profile/**/Singleton*
-/profile/**/LOCK
-/profile/**/lockfile
-/profile/**/DevToolsActivePort
-/profile/**/*-shm
-
-!/profile/Default/**/[0-9][0-9][0-9][0-9][0-9][0-9].log
-!/profile/[0-9]*
-
-/profile/**/.org.chromium.*
-/profile/**/Dawn*Cache/
