@@ -10,6 +10,15 @@ const sazumi_chat = "https://www.snapchat.com/web/REDACTED_SNAP_MYAI_CONV"
 const sazumi_ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 const sazumi_headless = process.env.HEADLESS !== "0"
 
+const sazumi_blocked = [
+  "*.jpg", "*.jpeg", "*.png", "*.gif", "*.webp", "*.svg", "*.ico",
+  "*.mp4", "*.webm", "*.mp3", "*.woff", "*.woff2", "*.ttf", "*.otf",
+  "*sc-analytics*",
+  "*gcp.api.snapchat.com/web/metrics*",
+  "*web-blizzard*",
+  "*adsapi*"
+]
+
 let sazumi_proc = null
 let sazumi_ws = null
 let sazumi_msg_id = 1
@@ -92,11 +101,17 @@ async function sazumi_connect_cdp() {
         sazumi_pending.delete(data.id)
         if (data.error) p.reject(new Error(data.error.message || "cdp error"))
         else p.resolve(data.result || {})
+      } else if (data.method === "Runtime.bindingCalled" && data.params && data.params.name === "sazumi_reply") {
+        sazumi_on_reply(data.params.payload)
       }
     })
   })
   await sazumi_cdp("Page.enable").catch(() => {})
   await sazumi_cdp("Runtime.enable").catch(() => {})
+  await sazumi_cdp("Runtime.addBinding", { name: "sazumi_reply" }).catch(() => {})
+  await sazumi_install_watch().catch(() => {})
+  await sazumi_cdp("Network.enable").catch(() => {})
+  await sazumi_cdp("Network.setBlockedURLs", { urls: sazumi_blocked }).catch(() => {})
   await sazumi_cdp("Network.setUserAgentOverride", { userAgent: sazumi_ua, acceptLanguage: "en-US,en;q=0.9" }).catch(() => {})
 }
 
@@ -138,6 +153,17 @@ async function sazumi_eval(expression) {
   return res.result ? res.result.value : undefined
 }
 
+async function sazumi_single_page() {
+  const list = await sazumi_cdp_targets().catch(() => [])
+  const pages = list.filter((t) => t.type === "page")
+  const keep = pages.find((t) => t.url && t.url.includes("snapchat.com")) || pages[0]
+  for (const t of pages) {
+    if (keep && t.id !== keep.id) {
+      await fetch(`http://127.0.0.1:${sazumi_cdp_port}/json/close/${t.id}`).catch(() => {})
+    }
+  }
+}
+
 async function sazumi_launch() {
   if (sazumi_proc && sazumi_proc.exitCode === null) {
     try { sazumi_proc.kill("SIGTERM") } catch {}
@@ -149,7 +175,20 @@ async function sazumi_launch() {
     `--user-data-dir=${sazumi_profile}`,
     `--remote-debugging-port=${sazumi_cdp_port}`,
     "--no-sandbox",
+    "--disable-gpu",
     "--disable-dev-shm-usage",
+    "--disable-extensions",
+    "--disable-background-networking",
+    "--disable-sync",
+    "--disable-default-apps",
+    "--disable-translate",
+    "--disable-features=Translate,BackForwardCache,MediaRouter,OptimizationHints",
+    "--mute-audio",
+    "--blink-settings=imagesEnabled=false",
+    "--js-flags=--max-old-space-size=128",
+    "--renderer-process-limit=1",
+    "--disable-renderer-backgrounding",
+    "--disable-backgrounding-occluded-windows",
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-blink-features=AutomationControlled",
@@ -158,7 +197,7 @@ async function sazumi_launch() {
     "--lang=en-US"
   ]
   if (sazumi_headless) args.unshift("--headless=new")
-  args.push(sazumi_home)
+  args.push("about:blank")
   const proc = spawn(bin, args, { stdio: "ignore", detached: false })
   sazumi_proc = proc
   proc.on("exit", () => {
@@ -170,6 +209,8 @@ async function sazumi_launch() {
   })
   await sazumi_wait_cdp(20000)
   await sazumi_connect_cdp()
+  await sazumi_single_page()
+  await sazumi_cdp("Page.navigate", { url: sazumi_home }).catch(() => {})
   await sazumi_sleep(3000)
   await sazumi_open_myai().catch(() => {})
 }
@@ -321,7 +362,118 @@ async function sazumi_focus_input() {
   })()`)
 }
 
-async function sazumi_wait_reply(beforeCount) {
+
+const sazumi_settle_ms = 250
+let sazumi_waiter = null
+
+function sazumi_on_reply(payload) {
+  if (!sazumi_waiter) return
+  let data
+  try { data = JSON.parse(payload) } catch { return }
+  if (!data || typeof data.text !== "string" || !data.text) return
+  const w = sazumi_waiter
+  sazumi_waiter = null
+  clearTimeout(w.timer)
+  w.resolve(data)
+}
+
+async function sazumi_install_watch() {
+  const ready = await sazumi_eval("Boolean(window.__sazumi_watch)").catch(() => false)
+  if (ready) return
+  await sazumi_eval(`(() => {
+    if (window.__sazumi_watch) return true
+    const state = { before: 0, armed: false, timer: 0, last: "", firstAt: 0, startedAt: 0 }
+    const sazumi_bubbles_now = () => {
+      const ul = document.querySelector('ul[id^="cv-"]')
+      if (!ul) return []
+      const out = []
+      for (const li of ul.children) {
+        const header = li.querySelector("header")
+        if (!header) continue
+        const label = header.querySelector("span")
+        const who = ((label ? label.textContent : header.textContent) || "").trim().toUpperCase()
+        if (who !== "ME" && who !== "MY AI") continue
+        const parts = [...li.querySelectorAll("span.ogn1z")].map((e) => (e.innerText || "").trim()).filter(Boolean)
+        out.push({ mine: who === "ME", text: parts.join(String.fromCharCode(10)).trim() })
+      }
+      return out
+    }
+    const sazumi_reply_now = () => {
+      const now = sazumi_bubbles_now()
+      let sentIdx = -1
+      for (let i = now.length - 1; i >= state.before; i--) {
+        if (now[i].mine) { sentIdx = i; break }
+      }
+      if (sentIdx < 0) return ""
+      const replies = []
+      for (let i = sentIdx + 1; i < now.length; i++) {
+        if (now[i].mine) break
+        if (now[i].text) replies.push(now[i].text)
+      }
+      return replies.join(String.fromCharCode(10)).trim()
+    }
+    const sazumi_check = () => {
+      if (!state.armed) return
+      const text = sazumi_reply_now()
+      if (!text) return
+      if (!state.firstAt) state.firstAt = Date.now()
+      if (text !== state.last) state.last = text
+      clearTimeout(state.timer)
+      state.timer = setTimeout(() => {
+        if (!state.armed) return
+        const again = sazumi_reply_now()
+        if (again && again === state.last) {
+          state.armed = false
+          window.sazumi_reply(JSON.stringify({ text: again, firstAt: state.firstAt, doneAt: Date.now(), startedAt: state.startedAt }))
+        } else if (again) {
+          state.last = again
+          sazumi_check()
+        }
+      }, ${sazumi_settle_ms})
+    }
+    const obs = new MutationObserver(() => sazumi_check())
+    obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true })
+    window.__sazumi_arm = (before) => {
+      state.before = before
+      state.armed = true
+      state.last = ""
+      state.firstAt = 0
+      state.startedAt = Date.now()
+      clearTimeout(state.timer)
+      sazumi_check()
+    }
+    window.__sazumi_watch = true
+    return true
+  })()`)
+}
+
+async function sazumi_wait_reply(beforeCount, sentAt) {
+  await sazumi_install_watch()
+  const data = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (sazumi_waiter && sazumi_waiter.timer === timer) sazumi_waiter = null
+      reject(new Error("timeout menunggu balasan My AI"))
+    }, 45000)
+    sazumi_waiter = { resolve, reject, timer }
+    sazumi_eval(`window.__sazumi_arm && window.__sazumi_arm(${beforeCount})`).catch((e) => {
+      if (sazumi_waiter) {
+        sazumi_waiter = null
+        clearTimeout(timer)
+        reject(e)
+      }
+    })
+  })
+  const returnedAt = Date.now()
+  console.log("timing", JSON.stringify({
+    send_ms: sentAt ? returnedAt - sentAt : null,
+    first_reply_ms: data.firstAt && sentAt ? data.firstAt - sentAt : null,
+    settle_ms: data.doneAt && data.firstAt ? data.doneAt - data.firstAt : null,
+    return_ms: returnedAt - (sentAt || returnedAt)
+  }))
+  return data.text
+}
+
+async function sazumi_wait_reply_poll(beforeCount) {
   const start = Date.now()
   let last = ""
   let stableSince = 0
@@ -361,10 +513,14 @@ async function sazumi_ask(q) {
   await sazumi_cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 })
   await sazumi_cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 })
   await sazumi_cdp("Input.insertText", { text: q })
+  await sazumi_install_watch()
+  const sentAt = Date.now()
+  const pending = sazumi_wait_reply(beforeCount, sentAt)
+  await sazumi_eval(`window.__sazumi_arm && window.__sazumi_arm(${beforeCount})`)
   await sazumi_cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: "\r" })
   await sazumi_cdp("Input.dispatchKeyEvent", { type: "char", text: "\r" })
   await sazumi_cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
-  return sazumi_wait_reply(beforeCount)
+  return pending
 }
 
 function sazumi_enqueue(fn) {
