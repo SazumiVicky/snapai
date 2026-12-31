@@ -1,0 +1,27 @@
+*
+!light_server.js
+!start_light.sh
+!package.json
+!package-lock.json
+!profile/
+!profile/**
+**/Singleton*
+**/LOCK
+**/lockfile
+profile/Default/Cache/
+profile/Default/Code Cache/
+profile/Default/GPUCache/
+profile/Default/Service Worker/CacheStorage/
+profile/Default/Service Worker/ScriptCache/
+profile/GrCache/
+profile/GPUPersistentCache/
+profile/ShaderCache/
+profile/component_crx_cache/
+profile/extensions_crx_cache/
+profile/Safe Browsing/
+profile/CertificateRevocation/
+profile/Crashpad/
+profile/BrowserMetrics*.pma
+**/*.har
+**/*.png
+**/*.pid
