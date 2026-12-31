@@ -1,5 +1,6 @@
 import http from "node:http"
 import fs from "node:fs"
+import os from "node:os"
 import { parseEnv } from "node:util"
 import crypto from "node:crypto"
 import path from "node:path"
@@ -25,6 +26,11 @@ const sazumi_myai_conv = process.env.SNAP_MYAI_CONV || "REDACTED_SNAP_MYAI_CONV"
 const sazumi_myai_uid = "b42f1f70-5a8b-4c53-8c25-34e7ec9e6781"
 const sazumi_cof = "CgzSlcAC/JCyAYqXuwE="
 const sazumi_refresh_ms = 7 * 60 * 1000
+const sazumi_switch_password = process.env.SWITCH_PASSWORD || crypto.randomBytes(12).toString("base64url")
+const sazumi_arkose_key = process.env.ARKOSE_PUBLIC_KEY || ""
+const sazumi_arkose_host = process.env.ARKOSE_API_HOST || "https://client-api.arkoselabs.com"
+const sazumi_gate_tokens = new Set()
+const sazumi_switch_html = "<!doctype html>\n<html lang=\"id\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Ganti Akun</title>\n<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n<link href=\"https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap\" rel=\"stylesheet\">\n<style>\n  :root{\n    --bg:#ffffff;\n    --ink:#121310;\n    --dim:#6c6f66;\n    --line:#e6e6e1;\n    --accent:#121310;\n    --field:#ffffff;\n    --err:#9f2a22;\n  }\n  *{box-sizing:border-box;margin:0;padding:0}\n  html,body{min-height:100%}\n  body{\n    background:var(--bg);\n    color:var(--ink);\n    font-family:\"Space Grotesk\",sans-serif;\n    display:flex;align-items:center;justify-content:center;\n    min-height:100dvh;padding:clamp(16px,5vw,28px);\n    -webkit-font-smoothing:antialiased;\n  }\n  .wrap{width:100%;max-width:480px}\n  .readout{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:14px;overflow:hidden;font-family:\"JetBrains Mono\",monospace;font-size:10.5px;color:var(--dim);margin-bottom:26px}\n  .readout div{padding:10px 10px;border-right:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n  .readout div:last-child{border-right:none}\n  .readout b{color:var(--ink);font-weight:500}\n  .readout .live{color:var(--ink)}\n  .kicker{font-family:\"JetBrains Mono\",monospace;font-size:11px;color:var(--dim);margin-bottom:14px}\n  h1{font-size:clamp(32px,9vw,46px);font-weight:600;letter-spacing:-0.04em;line-height:0.96;margin-bottom:14px}\n  .lede{font-size:15px;color:var(--dim);line-height:1.5;margin-bottom:26px}\n  .row{display:flex;align-items:center;gap:14px;border-top:1px solid var(--line);padding:15px 2px}\n  .row .tag{font-family:\"JetBrains Mono\",monospace;font-size:11px;color:var(--dim);width:84px;flex:none}\n  .row input{flex:1;min-width:0;border:none;background:transparent;font-family:\"JetBrains Mono\",monospace;font-size:15px;color:var(--ink);outline:none}\n  .row input::placeholder{color:#b7b8b1}\n  .rows{border-bottom:1px solid var(--line)}\n  .captcha-box{margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:14px;display:none}\n  .captcha-box.show{display:block}\n  .captcha-note{font-family:\"JetBrains Mono\",monospace;font-size:11px;color:var(--dim);margin-bottom:10px}\n  .btn{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:22px;background:var(--accent);color:#fff;border:none;border-radius:999px;font-family:\"Space Grotesk\",sans-serif;font-weight:600;font-size:15px;letter-spacing:-0.01em;padding:16px 24px;cursor:pointer}\n  .btn:hover{background:#000}\n  .btn:disabled{opacity:.45;cursor:not-allowed}\n  .btn .r{font-family:\"JetBrains Mono\",monospace;font-weight:500;font-size:13px;opacity:.55}\n  .btn-sub{margin-top:10px;background:#fff;color:var(--ink);border:1px solid var(--line)}\n  .btn-sub:hover{background:#f7f7f4}\n  .msg{margin-top:16px;font-family:\"JetBrains Mono\",monospace;font-size:12px;line-height:1.45;color:var(--dim);min-height:18px}\n  .msg.err{color:var(--err)}\n  .msg.ok{color:var(--ink)}\n  .status{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px;padding-top:14px;border-top:1px solid var(--line);font-family:\"JetBrains Mono\",monospace;font-size:11px;color:var(--dim)}\n  .status b{color:var(--ink);font-weight:500}\n  .pulse{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--ink);margin-right:8px;vertical-align:middle}\n  .hide{display:none}\n  @media (max-width:440px){\n    .readout{grid-template-columns:repeat(2,minmax(0,1fr))}\n    .readout div:nth-child(2){border-right:none}\n    .readout div:nth-child(1),.readout div:nth-child(2){border-bottom:1px solid var(--line)}\n    .row{flex-direction:column;align-items:stretch;gap:6px;padding:13px 2px}\n    .row .tag{width:auto}\n  }\n</style>\n</head>\n<body>\n  <div class=\"wrap\">\n    <div class=\"readout\">\n      <div>host <b id=\"m-host\">snapai</b></div>\n      <div>mem <b id=\"m-mem\">--</b></div>\n      <div>mode <b>http</b></div>\n      <div class=\"live\" id=\"m-live\">online</div>\n    </div>\n    <div class=\"kicker\">snapai / my-ai</div>\n    <h1 id=\"page-title\">Akses halaman</h1>\n    <p class=\"lede\" id=\"page-lede\">Masukkan sandi halaman untuk membuka pengaturan akun My AI.</p>\n\n    <form id=\"gate-form\">\n      <div class=\"rows\">\n        <div class=\"row\">\n          <span class=\"tag\">sandi</span>\n          <input id=\"gate-pass\" type=\"password\" autocomplete=\"current-password\" placeholder=\"sandi halaman\" required>\n        </div>\n      </div>\n      <button class=\"btn\" id=\"gate-btn\" type=\"submit\">Buka halaman <span class=\"r\">return</span></button>\n    </form>\n\n    <form id=\"login-form\" class=\"hide\">\n      <div class=\"rows\">\n        <div class=\"row\">\n          <span class=\"tag\">username</span>\n          <input id=\"u-id\" type=\"text\" spellcheck=\"false\" autocomplete=\"username\" placeholder=\"username atau email\" required>\n        </div>\n        <div class=\"row\" id=\"row-pass\">\n          <span class=\"tag\">password</span>\n          <input id=\"u-pass\" type=\"password\" autocomplete=\"current-password\" placeholder=\"kata sandi snapchat\">\n        </div>\n        <div class=\"row hide\" id=\"row-code\">\n          <span class=\"tag\" id=\"code-tag\">otp</span>\n          <input id=\"u-code\" type=\"text\" inputmode=\"numeric\" autocomplete=\"one-time-code\" placeholder=\"kode verifikasi\">\n        </div>\n      </div>\n      <div class=\"captcha-box\" id=\"captcha-box\">\n        <div class=\"captcha-note\" id=\"captcha-note\">Selesaikan verifikasi captcha lalu lanjutkan.</div>\n        <div id=\"captcha-mount\"></div>\n      </div>\n      <button class=\"btn\" id=\"login-btn\" type=\"submit\"><span id=\"login-btn-label\">Masuk &amp; simpan sesi</span> <span class=\"r\">return</span></button>\n      <button class=\"btn btn-sub hide\" id=\"reset-btn\" type=\"button\">Ulangi dari awal <span class=\"r\">reset</span></button>\n    </form>\n\n    <div class=\"msg\" id=\"msg\"></div>\n    <div class=\"status\">\n      <span><span class=\"pulse\"></span><span id=\"st-left\">memeriksa status</span></span>\n      <span id=\"st-right\">pure http</span>\n    </div>\n  </div>\n\n<script>\nconst sazumi_ui = {\n  token: \"\",\n  loginSessionId: \"\",\n  step: \"login\",\n  arkoseKey: \"\",\n  arkoseHost: \"https://client-api.arkoselabs.com\",\n  arkoseToken: \"\",\n  recaptchaToken: \"\",\n  arkoseLoaded: false,\n  recaptchaLoaded: false\n}\n\nfunction sazumi_el(id) {\n  return document.getElementById(id)\n}\n\nfunction sazumi_set_msg(text, kind) {\n  const el = sazumi_el(\"msg\")\n  el.textContent = text || \"\"\n  el.className = \"msg\" + (kind ? \" \" + kind : \"\")\n}\n\nfunction sazumi_show_login_view() {\n  sazumi_el(\"gate-form\").classList.add(\"hide\")\n  sazumi_el(\"login-form\").classList.remove(\"hide\")\n  sazumi_el(\"page-title\").textContent = \"Ganti akun\"\n  sazumi_el(\"page-lede\").textContent = \"Masukkan akun Snapchat untuk My AI. Server login langsung lewat HTTP dan menyimpan sesi otomatis.\"\n  sazumi_set_msg(\"\", \"\")\n  if (sazumi_ui.arkoseKey) sazumi_mount_arkose()\n}\n\nfunction sazumi_reset_flow() {\n  sazumi_ui.loginSessionId = \"\"\n  sazumi_ui.step = \"login\"\n  sazumi_ui.arkoseToken = \"\"\n  sazumi_ui.recaptchaToken = \"\"\n  sazumi_el(\"row-code\").classList.add(\"hide\")\n  sazumi_el(\"u-code\").value = \"\"\n  sazumi_el(\"u-id\").disabled = false\n  sazumi_el(\"u-pass\").disabled = false\n  sazumi_el(\"reset-btn\").classList.add(\"hide\")\n  sazumi_el(\"login-btn-label\").textContent = \"Masuk & simpan sesi\"\n  if (!sazumi_ui.arkoseKey) sazumi_el(\"captcha-box\").classList.remove(\"show\")\n  sazumi_set_msg(\"\", \"\")\n}\n\nfunction sazumi_mount_arkose() {\n  if (!sazumi_ui.arkoseKey || sazumi_ui.arkoseLoaded) return\n  sazumi_ui.arkoseLoaded = true\n  const box = sazumi_el(\"captcha-box\")\n  box.classList.add(\"show\")\n  sazumi_el(\"captcha-note\").textContent = \"Selesaikan Arkose captcha sebelum menekan tombol masuk.\"\n  window.sazumi_setup_arkose = function(enforcement) {\n    enforcement.setConfig({\n      selector: \"#captcha-mount\",\n      mode: \"inline\",\n      onCompleted: function(res) {\n        sazumi_ui.arkoseToken = res && res.token ? String(res.token) : \"\"\n        sazumi_set_msg(\"Captcha selesai, silakan lanjutkan.\", \"ok\")\n      },\n      onError: function() {\n        sazumi_set_msg(\"Gagal memuat Arkose captcha.\", \"err\")\n      }\n    })\n  }\n  const sc = document.createElement(\"script\")\n  sc.src = sazumi_ui.arkoseHost.replace(/\\/+$/, \"\") + \"/v2/\" + encodeURIComponent(sazumi_ui.arkoseKey) + \"/api.js\"\n  sc.setAttribute(\"data-callback\", \"sazumi_setup_arkose\")\n  sc.async = true\n  document.head.appendChild(sc)\n}\n\nfunction sazumi_mount_recaptcha(siteKey) {\n  const box = sazumi_el(\"captcha-box\")\n  const mount = sazumi_el(\"captcha-mount\")\n  box.classList.add(\"show\")\n  mount.innerHTML = \"\"\n  sazumi_el(\"captcha-note\").textContent = \"Snapchat meminta verifikasi captcha.\"\n  function sazumi_render_rc() {\n    if (!window.grecaptcha) return\n    window.grecaptcha.render(mount, {\n      sitekey: siteKey,\n      callback: function(tok) {\n        sazumi_ui.recaptchaToken = String(tok || \"\")\n        sazumi_set_msg(\"Captcha selesai, klik lanjutkan.\", \"ok\")\n      }\n    })\n  }\n  if (sazumi_ui.recaptchaLoaded && window.grecaptcha) {\n    sazumi_render_rc()\n    return\n  }\n  sazumi_ui.recaptchaLoaded = true\n  window.sazumi_rc_ready = sazumi_render_rc\n  const sc = document.createElement(\"script\")\n  sc.src = \"https://www.google.com/recaptcha/api.js?onload=sazumi_rc_ready&render=explicit\"\n  sc.async = true\n  document.head.appendChild(sc)\n}\n\nasync function sazumi_fetch_json(url, payload) {\n  const headers = { \"content-type\": \"application/json\" }\n  if (sazumi_ui.token) headers[\"x-sazumi-gate\"] = sazumi_ui.token\n  const res = await fetch(url, {\n    method: payload ? \"POST\" : \"GET\",\n    headers: payload ? headers : (sazumi_ui.token ? { \"x-sazumi-gate\": sazumi_ui.token } : {}),\n    body: payload ? JSON.stringify(payload) : undefined\n  })\n  const data = await res.json().catch(function() { return { state: \"error\", detail: \"respons tidak valid\" } })\n  return { ok: res.ok, status: res.status, data }\n}\n\nasync function sazumi_load_meta() {\n  const r = await sazumi_fetch_json(\"/switch/meta\", null)\n  if (!r.ok) return\n  const d = r.data\n  sazumi_el(\"m-host\").textContent = d.host || \"snapai\"\n  sazumi_el(\"m-mem\").textContent = (d.mem_mb || \"--\") + \"mb\"\n  sazumi_el(\"m-live\").textContent = d.ready ? \"online\" : \"siaga\"\n  sazumi_el(\"st-left\").innerHTML = d.uid_loaded ? \"aktif &middot; <b>terhubung</b>\" : \"belum ada sesi\"\n  sazumi_el(\"st-right\").textContent = d.ready ? \"sesi tersimpan\" : \"menunggu login\"\n  sazumi_ui.arkoseKey = d.arkose_public_key || \"\"\n  if (d.arkose_api_host) sazumi_ui.arkoseHost = d.arkose_api_host\n  if (d.authed) sazumi_show_login_view()\n}\n\nasync function sazumi_handle_state(resData) {\n  const st = resData.state\n  if (resData.login_session_id) sazumi_ui.loginSessionId = resData.login_session_id\n  if (st === \"ok\") {\n    sazumi_set_msg(\"Berhasil masuk. Sesi baru tersimpan dan My AI aktif.\", \"ok\")\n    sazumi_el(\"st-left\").innerHTML = \"aktif &middot; <b>akun baru</b>\"\n    sazumi_el(\"st-right\").textContent = \"sesi diperbarui\"\n    sazumi_el(\"reset-btn\").classList.remove(\"hide\")\n    sazumi_el(\"login-btn-label\").textContent = \"Selesai\"\n    await sazumi_load_meta()\n    return\n  }\n  if (st === \"password\") {\n    const pw = sazumi_el(\"u-pass\").value\n    if (pw && sazumi_ui.step === \"login\") {\n      sazumi_ui.step = \"password\"\n      sazumi_set_msg(\"Mengirim kata sandi...\", \"\")\n      const ans = await sazumi_fetch_json(\"/switch/answer\", {\n        login_session_id: sazumi_ui.loginSessionId,\n        field: \"password\",\n        value: pw\n      })\n      await sazumi_handle_state(ans.data)\n      return\n    }\n    sazumi_ui.step = \"password\"\n    sazumi_el(\"u-id\").disabled = true\n    sazumi_el(\"reset-btn\").classList.remove(\"hide\")\n    sazumi_el(\"login-btn-label\").textContent = \"Kirim password\"\n    sazumi_set_msg(resData.detail || \"Masukkan kata sandi Snapchat.\", \"\")\n    sazumi_el(\"u-pass\").focus()\n    return\n  }\n  if (st === \"otp\" || st === \"tfa\" || st === \"totp\") {\n    sazumi_ui.step = st\n    sazumi_el(\"u-id\").disabled = true\n    sazumi_el(\"u-pass\").disabled = true\n    sazumi_el(\"row-code\").classList.remove(\"hide\")\n    sazumi_el(\"code-tag\").textContent = st\n    sazumi_el(\"reset-btn\").classList.remove(\"hide\")\n    sazumi_el(\"login-btn-label\").textContent = \"Verifikasi kode\"\n    sazumi_set_msg(resData.detail || \"Masukkan kode verifikasi yang dikirim Snapchat.\", \"\")\n    sazumi_el(\"u-code\").focus()\n    return\n  }\n  if (st === \"captcha\") {\n    sazumi_ui.step = \"captcha\"\n    sazumi_el(\"reset-btn\").classList.remove(\"hide\")\n    sazumi_el(\"login-btn-label\").textContent = \"Kirim captcha\"\n    const sk = resData.challenge_meta && resData.challenge_meta.site_key ? resData.challenge_meta.site_key : \"\"\n    if (sk) sazumi_mount_recaptcha(sk)\n    sazumi_set_msg(\"Selesaikan captcha lalu tekan tombol kirim.\", \"\")\n    return\n  }\n  sazumi_el(\"reset-btn\").classList.remove(\"hide\")\n  sazumi_set_msg(resData.detail || \"Login gagal.\", \"err\")\n}\n\nasync function sazumi_submit_gate(ev) {\n  ev.preventDefault()\n  const btn = sazumi_el(\"gate-btn\")\n  btn.disabled = true\n  sazumi_set_msg(\"Memeriksa sandi...\", \"\")\n  const r = await sazumi_fetch_json(\"/switch/auth\", { password: sazumi_el(\"gate-pass\").value })\n  btn.disabled = false\n  if (r.ok && r.data.ok) {\n    sazumi_ui.token = r.data.token || \"\"\n    sazumi_show_login_view()\n    return\n  }\n  sazumi_set_msg(r.data.error || \"Sandi salah.\", \"err\")\n}\n\nasync function sazumi_submit_login(ev) {\n  ev.preventDefault()\n  const btn = sazumi_el(\"login-btn\")\n  btn.disabled = true\n  try {\n    if (sazumi_ui.step === \"login\") {\n      sazumi_set_msg(\"Menghubungi server login Snapchat...\", \"\")\n      const r = await sazumi_fetch_json(\"/switch/login\", {\n        identifier: sazumi_el(\"u-id\").value.trim(),\n        arkose_token: sazumi_ui.arkoseToken\n      })\n      await sazumi_handle_state(r.data)\n    } else if (sazumi_ui.step === \"password\") {\n      sazumi_set_msg(\"Mengirim password...\", \"\")\n      const r = await sazumi_fetch_json(\"/switch/answer\", {\n        login_session_id: sazumi_ui.loginSessionId,\n        field: \"password\",\n        value: sazumi_el(\"u-pass\").value\n      })\n      await sazumi_handle_state(r.data)\n    } else if (sazumi_ui.step === \"otp\" || sazumi_ui.step === \"tfa\" || sazumi_ui.step === \"totp\") {\n      sazumi_set_msg(\"Memverifikasi kode...\", \"\")\n      const r = await sazumi_fetch_json(\"/switch/answer\", {\n        login_session_id: sazumi_ui.loginSessionId,\n        field: sazumi_ui.step,\n        value: sazumi_el(\"u-code\").value.trim()\n      })\n      await sazumi_handle_state(r.data)\n    } else if (sazumi_ui.step === \"captcha\") {\n      sazumi_set_msg(\"Mengirim hasil captcha...\", \"\")\n      const r = await sazumi_fetch_json(\"/switch/answer\", {\n        login_session_id: sazumi_ui.loginSessionId,\n        field: \"captcha\",\n        value: sazumi_ui.recaptchaToken || sazumi_ui.arkoseToken\n      })\n      await sazumi_handle_state(r.data)\n    }\n  } finally {\n    btn.disabled = false\n  }\n}\n\nsazumi_el(\"gate-form\").addEventListener(\"submit\", sazumi_submit_gate)\nsazumi_el(\"login-form\").addEventListener(\"submit\", sazumi_submit_login)\nsazumi_el(\"reset-btn\").addEventListener(\"click\", sazumi_reset_flow)\nsazumi_load_meta()\n</script>\n</body>\n</html>"
 
 const sazumi_ctx = {
   uid: process.env.SNAP_USER_ID || "",
@@ -257,7 +263,7 @@ async function sazumi_refresh_browserless() {
   if (!res.ok || !data.ok) {
     throw new Error("browserless refresh failed: " + JSON.stringify(data))
   }
-  if (data.uid && !sazumi_ctx.uid) {
+  if (data.uid) {
     sazumi_ctx.uid = String(data.uid)
     sazumi_ctx.uidBytes = sazumi_uuid_bytes(sazumi_ctx.uid)
   }
@@ -463,9 +469,76 @@ function sazumi_enqueue_ask(q) {
   return job
 }
 
+function sazumi_read_json(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let total = 0
+    req.on("data", (c) => {
+      total += c.length
+      if (total > 65536) {
+        reject(new Error("payload too large"))
+        req.destroy()
+        return
+      }
+      chunks.push(c)
+    })
+    req.on("end", () => {
+      try {
+        const raw = Buffer.concat(chunks).toString("utf8")
+        resolve(raw ? JSON.parse(raw) : {})
+      } catch {
+        resolve({})
+      }
+    })
+    req.on("error", reject)
+  })
+}
+
+function sazumi_parse_cookies(req) {
+  const out = {}
+  const hdr = String(req.headers.cookie || "")
+  for (const part of hdr.split(";")) {
+    const i = part.indexOf("=")
+    if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim()
+  }
+  return out
+}
+
+function sazumi_is_gate_authed(req) {
+  const hdrTok = String(req.headers["x-sazumi-gate"] || "").trim()
+  if (hdrTok && sazumi_gate_tokens.has(hdrTok)) return true
+  const ck = sazumi_parse_cookies(req)
+  if (ck.sazumi_gate && sazumi_gate_tokens.has(ck.sazumi_gate)) return true
+  return false
+}
+
+function sazumi_check_password(input) {
+  const a = Buffer.from(String(input || ""), "utf8")
+  const b = Buffer.from(sazumi_switch_password, "utf8")
+  if (a.length !== b.length) return false
+  return crypto.timingSafeEqual(a, b)
+}
+
+async function sazumi_reload_after_switch(uid) {
+  if (uid) {
+    sazumi_ctx.uid = String(uid)
+    sazumi_ctx.uidBytes = sazumi_uuid_bytes(sazumi_ctx.uid)
+  }
+  sazumi_ctx.convVersion = 0n
+  sazumi_ctx.lastMid = 0
+  try {
+    await sazumi_refresh_browserless()
+  } catch {}
+}
+
 function sazumi_parse_query(urlStr) {
   const u = new URL(urlStr, "http://127.0.0.1")
   if (u.pathname === "/status") return { route: "status", q: "" }
+  if (u.pathname === "/switch" || u.pathname === "/switch/") return { route: "switch_page", q: "" }
+  if (u.pathname === "/switch/auth") return { route: "switch_auth", q: "" }
+  if (u.pathname === "/switch/meta") return { route: "switch_meta", q: "" }
+  if (u.pathname === "/switch/login") return { route: "switch_login", q: "" }
+  if (u.pathname === "/switch/answer") return { route: "switch_answer", q: "" }
   const qp = u.searchParams.get("q")
   if (qp !== null) return { route: "ask", q: qp.trim() }
   if (u.pathname.startsWith("/q=")) {
@@ -474,10 +547,15 @@ function sazumi_parse_query(urlStr) {
   return { route: "unknown", q: "" }
 }
 
-function sazumi_send_json(res, code, obj) {
+function sazumi_send_json(res, code, obj, extraHeaders) {
   const body = JSON.stringify(obj)
-  res.writeHead(code, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(body) })
+  res.writeHead(code, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(body), ...(extraHeaders || {}) })
   res.end(body)
+}
+
+function sazumi_send_html(res, code, html) {
+  res.writeHead(code, { "content-type": "text/html; charset=utf-8", "content-length": Buffer.byteLength(html), "cache-control": "no-store" })
+  res.end(html)
 }
 
 async function sazumi_handle_http(req, res) {
@@ -494,6 +572,81 @@ async function sazumi_handle_http(req, res) {
       token_age_sec: sazumi_ctx.refreshedAt ? Math.round((Date.now() - sazumi_ctx.refreshedAt) / 1000) : null,
       conv_version: String(sazumi_ctx.convVersion),
       node_rss_mb: Math.round(process.memoryUsage().rss / 1048576 * 10) / 10
+    })
+  }
+  if (route === "switch_page" && req.method === "GET") {
+    return sazumi_send_html(res, 200, sazumi_switch_html)
+  }
+  if (route === "switch_meta" && req.method === "GET") {
+    return sazumi_send_json(res, 200, {
+      host: process.env.SNAP_HOST_LABEL || os.hostname().slice(0, 14) || "snapai",
+      mem_mb: Math.round(process.memoryUsage().rss / 1048576),
+      ready: sazumi_ctx.ready,
+      uid_loaded: Boolean(sazumi_ctx.uid),
+      arkose_public_key: sazumi_arkose_key,
+      arkose_api_host: sazumi_arkose_host,
+      authed: sazumi_is_gate_authed(req)
+    })
+  }
+  if (route === "switch_auth" && req.method === "POST") {
+    const body = await sazumi_read_json(req)
+    if (!sazumi_check_password(body.password)) {
+      return sazumi_send_json(res, 401, { ok: false, error: "Sandi halaman salah." })
+    }
+    const tok = crypto.randomBytes(24).toString("hex")
+    sazumi_gate_tokens.add(tok)
+    return sazumi_send_json(res, 200, { ok: true, token: tok }, {
+      "set-cookie": "sazumi_gate=" + tok + "; HttpOnly; SameSite=Strict; Path=/switch"
+    })
+  }
+  if (route === "switch_login" && req.method === "POST") {
+    if (!sazumi_is_gate_authed(req)) return sazumi_send_json(res, 401, { state: "error", detail: "Akses ditolak." })
+    const body = await sazumi_read_json(req)
+    const br = await fetch("http://127.0.0.1:" + sazumi_bridge_port + "/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        identifier: String(body.identifier || ""),
+        arkose_token: String(body.arkose_token || ""),
+        captcha_provider: Number(body.captcha_provider || 0),
+        captcha_token: String(body.captcha_token || "")
+      })
+    })
+    const data = await br.json().catch(() => ({ state: "error", detail: "bridge error" }))
+    if (data.state === "ok") await sazumi_reload_after_switch(data.uid)
+    return sazumi_send_json(res, br.status, {
+      state: data.state || "error",
+      login_session_id: data.login_session_id || "",
+      challenge: data.challenge || "",
+      challenge_meta: data.challenge_meta || {},
+      status_code: data.status_code,
+      grpc_status: data.grpc_status,
+      detail: data.detail || ""
+    })
+  }
+  if (route === "switch_answer" && req.method === "POST") {
+    if (!sazumi_is_gate_authed(req)) return sazumi_send_json(res, 401, { state: "error", detail: "Akses ditolak." })
+    const body = await sazumi_read_json(req)
+    const br = await fetch("http://127.0.0.1:" + sazumi_bridge_port + "/login_answer", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        login_session_id: String(body.login_session_id || ""),
+        field: String(body.field || ""),
+        value: String(body.value || ""),
+        channel: Number(body.channel || 1)
+      })
+    })
+    const data = await br.json().catch(() => ({ state: "error", detail: "bridge error" }))
+    if (data.state === "ok") await sazumi_reload_after_switch(data.uid)
+    return sazumi_send_json(res, br.status, {
+      state: data.state || "error",
+      login_session_id: data.login_session_id || "",
+      challenge: data.challenge || "",
+      challenge_meta: data.challenge_meta || {},
+      status_code: data.status_code,
+      grpc_status: data.grpc_status,
+      detail: data.detail || ""
     })
   }
   if (route === "ask") {
@@ -520,14 +673,18 @@ async function sazumi_boot() {
   process.on("SIGTERM", () => { sazumi_cleanup(); process.exit(0) })
   process.on("exit", sazumi_cleanup)
   await sazumi_start_bridge()
-  await sazumi_refresh_token()
-  const init = await sazumi_delta_sync(0n)
-  sazumi_ctx.convVersion = init.version
-  sazumi_ctx.lastMid = init.messages.reduce((a, m) => Math.max(a, m.mid), 0)
+  try {
+    await sazumi_refresh_token()
+    const init = await sazumi_delta_sync(0n)
+    sazumi_ctx.convVersion = init.version
+    sazumi_ctx.lastMid = init.messages.reduce((a, m) => Math.max(a, m.mid), 0)
+  } catch (e) {
+    console.error("INIT_WARN:", e && e.message ? e.message : e)
+  }
   setInterval(() => { sazumi_refresh_token().catch(() => {}) }, sazumi_refresh_ms).unref()
   const server = http.createServer(sazumi_handle_http)
   server.listen(sazumi_port, "0.0.0.0", () => {
-    console.log("READY", JSON.stringify({ port: sazumi_port, bridge_port: sazumi_bridge_port, token_source: sazumi_ctx.tokenSource, cred_source: sazumi_ctx.credSource, conv_version: String(sazumi_ctx.convVersion) }))
+    console.log("READY", JSON.stringify({ port: sazumi_port, bridge_port: sazumi_bridge_port, token_source: sazumi_ctx.tokenSource, cred_source: sazumi_ctx.credSource, conv_version: String(sazumi_ctx.convVersion), switch_password: sazumi_switch_password }))
   })
 }
 
