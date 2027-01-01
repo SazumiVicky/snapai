@@ -22,7 +22,7 @@ sazumi_load_env()
 const sazumi_port = Number(process.env.PORT || 3003)
 const sazumi_bridge_port = Number(process.env.BRIDGE_PORT || 9456)
 const sazumi_cdp_url = process.env.CDP_URL || ""
-const sazumi_myai_conv = process.env.SNAP_MYAI_CONV || "REDACTED_SNAP_MYAI_CONV"
+const sazumi_myai_conv = process.env.SNAP_MYAI_CONV || ""
 const sazumi_myai_uid = "b42f1f70-5a8b-4c53-8c25-34e7ec9e6781"
 const sazumi_cof = "CgzSlcAC/JCyAYqXuwE="
 const sazumi_refresh_ms = 7 * 60 * 1000
@@ -33,7 +33,7 @@ const sazumi_switch_html = "<!doctype html>\n<html lang=\"id\">\n<head>\n<meta c
 const sazumi_ctx = {
   uid: process.env.SNAP_USER_ID || "",
   uidBytes: process.env.SNAP_USER_ID ? sazumi_uuid_bytes(process.env.SNAP_USER_ID) : null,
-  convBytes: sazumi_uuid_bytes(sazumi_myai_conv),
+  convBytes: sazumi_myai_conv ? sazumi_uuid_bytes(sazumi_myai_conv) : null,
   refreshedAt: 0,
   tokenSource: "",
   credSource: "",
@@ -386,6 +386,7 @@ async function sazumi_rpc(method, payload, retried = false) {
 
 async function sazumi_delta_sync(startVer) {
   if (!sazumi_ctx.uidBytes) throw new Error("SNAP_USER_ID missing")
+  if (!sazumi_ctx.convBytes) throw new Error("SNAP_MYAI_CONV missing")
   const req = sazumi_concat([
     startVer > 0n ? sazumi_pb_varint(1, startVer) : new Uint8Array(0),
     sazumi_pb_uuid(2, sazumi_ctx.convBytes),
@@ -1170,9 +1171,9 @@ function sazumi_write_env(updates) {
   for (const [k, v] of Object.entries(updates)) process.env[k] = String(v)
 }
 
-function sazumi_sync_botgua_env(updates) {
-  const envPath = "/workspace/botgua/.env"
-  if (!fs.existsSync(envPath)) return
+function syncSharedEnv(updates) {
+  const envPath = String(process.env.SYNC_ENV_PATH || "").trim()
+  if (!envPath || !fs.existsSync(envPath)) return
   const picked = {}
   for (const key of ["SNAP_SESSION_B64", "SNAP_USER_ID", "SNAP_MYAI_CONV"]) {
     if (updates[key]) picked[key] = updates[key]
@@ -1189,8 +1190,6 @@ function sazumi_schedule_restart() {
     "set -a",
     ". ./.env",
     "set +a",
-    "nohup uv run --with curl_cffi --with aiohttp --with cryptography python3 sazumi_cffi_bridge.py >> /tmp/bridge.log 2>&1 &",
-    "sleep 3",
     "nohup node node_server.js >> /tmp/node_server.log 2>&1 &"
   ].join("\n")
   const child = spawn("bash", ["-c", script], { detached: true, stdio: "ignore" })
@@ -1285,7 +1284,7 @@ async function sazumi_switch_finish() {
   const updates = { SNAP_SESSION_B64: Buffer.from(JSON.stringify(session), "utf8").toString("base64"), SNAP_USER_ID: uid }
   if (conv) updates.SNAP_MYAI_CONV = conv
   sazumi_write_env(updates)
-  sazumi_sync_botgua_env(updates)
+  syncSharedEnv(updates)
   await sazumi_switch_dispose()
   await sazumi_close_snapchat_pages()
   let refreshed = false
@@ -1312,7 +1311,7 @@ async function sazumi_switch_finish() {
     const values = parseEnv(fs.readFileSync(envPath, "utf8"))
     if (values.SNAP_SESSION_B64) saved.SNAP_SESSION_B64 = values.SNAP_SESSION_B64
   } catch {}
-  sazumi_sync_botgua_env(saved)
+  syncSharedEnv(saved)
   sazumi_ctx.uid = uid
   sazumi_ctx.uidBytes = sazumi_uuid_bytes(uid)
   sazumi_ctx.convVersion = 0n

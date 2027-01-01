@@ -1,13 +1,25 @@
 {
   "name": "snapai",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Small HTTP server for chatting with Snapchat My AI",
+  "main": "node_server.js",
+  "type": "module",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node node_server.js"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "module"
+  "keywords": [
+    "snapchat",
+    "my-ai",
+    "chatbot",
+    "api"
+  ],
+  "author": "SazumiVicky",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SazumiVicky/snapai.git"
+  },
+  "engines": {
+    "node": ">=22"
+  }
 }

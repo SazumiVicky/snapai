@@ -8,16 +8,20 @@
 !/package.json
 !/package-lock.json
 !/README.md
-!/.env
+!/README.id.md
+!/LICENSE
+!/.env.example
 
+.env
+.env.*
+!/.env.example
 node_modules/
 profile/
 profile.bak/
 research/
+__pycache__/
 *.log
 *.pid
-tunnel.log
 *.har
 *.png
 *session*.json
-.env.*
