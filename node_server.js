@@ -530,7 +530,10 @@ const sazumi_switch = {
   sessionId: "",
   password: "",
   startedAt: 0,
-  running: false
+  running: false,
+  proxyActive: false,
+  proxySession: "",
+  proxySessions: new Set()
 }
 
 function sazumi_switch_view() {
@@ -567,7 +570,9 @@ async function sazumi_cdp_connect() {
       const p = sazumi_switch.pending.get(m.id)
       sazumi_switch.pending.delete(m.id)
       p(m)
+      return
     }
+    if (m.method) sazumi_cdp_event(m)
   })
   ws.addEventListener("close", () => {
     if (sazumi_switch.ws === ws) sazumi_switch.ws = null
@@ -593,6 +598,93 @@ function sazumi_cdp_call(method, params, sessionId, timeoutMs = 20000) {
     })
     ws.send(JSON.stringify({ id, method, params: params || {}, ...(sessionId ? { sessionId } : {}) }))
   })
+}
+
+
+function sazumi_proxy_session_id() {
+  const chars = "abcdefghijklmnopqrstuvwxyz0123456789"
+  let out = ""
+  for (let i = 0; i < 8; i++) out += chars[Math.floor(Math.random() * chars.length)]
+  return out
+}
+
+function sazumi_proxy_password() {
+  const base = process.env.SWITCH_PROXY_PASS || ""
+  if (!sazumi_switch.proxySession) return base
+  return base + "_country-ID_session-" + sazumi_switch.proxySession
+}
+
+function sazumi_proxy_owns(sessionId) {
+  if (!sazumi_switch.proxyActive || !sessionId) return false
+  return sessionId === sazumi_switch.sessionId || sazumi_switch.proxySessions.has(sessionId)
+}
+
+async function sazumi_proxy_enable_session(sessionId) {
+  await sazumi_cdp_call("Fetch.enable", { handleAuthRequests: true, patterns: [{ urlPattern: "*" }] }, sessionId)
+  try {
+    await sazumi_cdp_call("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sessionId)
+  } catch {}
+}
+
+async function sazumi_proxy_child_ready(sessionId, waiting) {
+  try {
+    await sazumi_proxy_enable_session(sessionId)
+  } catch (e) {
+    sazumi_switch_debug("proxy child setup gagal " + String(e && e.message ? e.message : e))
+  }
+  if (waiting) {
+    try { await sazumi_cdp_call("Runtime.runIfWaitingForDebugger", {}, sessionId) } catch {}
+  }
+}
+
+function sazumi_cdp_event(m) {
+  if (!sazumi_switch.proxyActive) return
+  const sid = m.sessionId || ""
+  if (m.method === "Target.attachedToTarget") {
+    const child = m.params && m.params.sessionId
+    if (!child) return
+    if (!sazumi_proxy_owns(sid)) return
+    sazumi_switch.proxySessions.add(child)
+    sazumi_proxy_child_ready(child, Boolean(m.params.waitingForDebugger)).catch(() => {})
+    return
+  }
+  if (m.method === "Target.detachedFromTarget") {
+    const child = m.params && m.params.sessionId
+    if (child) sazumi_switch.proxySessions.delete(child)
+    return
+  }
+  if (!sazumi_proxy_owns(sid)) return
+  if (m.method === "Fetch.authRequired") {
+    const source = m.params && m.params.authChallenge ? m.params.authChallenge.source : ""
+    const requestId = m.params.requestId
+    const authChallengeResponse = source === "Proxy"
+      ? { response: "ProvideCredentials", username: process.env.SWITCH_PROXY_USER || "", password: sazumi_proxy_password() }
+      : { response: "Default" }
+    sazumi_cdp_call("Fetch.continueWithAuth", { requestId, authChallengeResponse }, sid).catch((e) => {
+      sazumi_switch_debug("proxy auth gagal " + String(e && e.message ? e.message : e))
+    })
+    return
+  }
+  if (m.method === "Fetch.requestPaused") {
+    sazumi_cdp_call("Fetch.continueRequest", { requestId: m.params.requestId }, sid).catch(() => {})
+  }
+}
+
+async function sazumi_switch_log_exit_ip() {
+  try {
+    await sazumi_page_navigate("https://api.ipify.org")
+    let ip = ""
+    for (let i = 0; i < 12; i++) {
+      ip = String(await sazumi_page_eval("document.body ? document.body.innerText : ''") || "").trim()
+      if (/^[0-9a-fA-F:.]+$/.test(ip)) break
+      await sazumi_sleep(500)
+    }
+    sazumi_switch_debug("proxy exit_ip=" + ip + " mode=" + (sazumi_switch.proxyActive ? "residential" : "direct") + " sticky=" + (sazumi_switch.proxySession || "none"))
+    return ip
+  } catch (e) {
+    sazumi_switch_debug("proxy exit_ip gagal " + String(e && e.message ? e.message : e))
+    return ""
+  }
 }
 
 async function sazumi_page_eval(expression) {
@@ -856,18 +948,44 @@ async function sazumi_switch_dispose() {
   sazumi_switch.targetId = ""
   sazumi_switch.sessionId = ""
   sazumi_switch.password = ""
+  sazumi_switch.proxyActive = false
+  sazumi_switch.proxySession = ""
+  sazumi_switch.proxySessions = new Set()
 }
 
-async function sazumi_switch_open() {
+async function sazumi_switch_prepare_context() {
   await sazumi_switch_dispose()
   await sazumi_cdp_connect()
-  const ctx = await sazumi_cdp_call("Target.createBrowserContext", { disposeOnDetach: false })
+  const proxyHost = String(process.env.SWITCH_PROXY_HOST || "").trim()
+  const proxyPort = String(process.env.SWITCH_PROXY_PORT || "").trim()
+  const proxyUser = String(process.env.SWITCH_PROXY_USER || "").trim()
+  const proxyPass = String(process.env.SWITCH_PROXY_PASS || "")
+  const useProxy = Boolean(proxyHost && proxyPort && proxyUser && proxyPass)
+  const ctxParams = { disposeOnDetach: false }
+  if (useProxy) {
+    ctxParams.proxyServer = "http://" + proxyHost + ":" + proxyPort
+    sazumi_switch.proxySession = sazumi_proxy_session_id()
+    sazumi_switch.proxyActive = true
+  }
+  const ctx = await sazumi_cdp_call("Target.createBrowserContext", ctxParams)
   sazumi_switch.browserContextId = ctx.browserContextId
   const tgt = await sazumi_cdp_call("Target.createTarget", { url: "about:blank", browserContextId: ctx.browserContextId })
   sazumi_switch.targetId = tgt.targetId
   const att = await sazumi_cdp_call("Target.attachToTarget", { targetId: tgt.targetId, flatten: true })
   sazumi_switch.sessionId = att.sessionId
+  sazumi_switch.proxySessions.add(att.sessionId)
   await sazumi_cdp_call("Page.enable", {}, sazumi_switch.sessionId)
+  if (useProxy) {
+    await sazumi_proxy_enable_session(sazumi_switch.sessionId)
+    sazumi_switch_debug("proxy aktif server=http://" + proxyHost + ":" + proxyPort + " sticky=" + sazumi_switch.proxySession + " format=password_country-ID_session")
+  } else {
+    sazumi_switch_debug("proxy nonaktif konteks login langsung")
+  }
+  await sazumi_switch_log_exit_ip()
+}
+
+async function sazumi_switch_open() {
+  await sazumi_switch_prepare_context()
   await sazumi_page_navigate("https://accounts.snapchat.com/v2/login")
   for (let i = 0; i < 15; i++) {
     const info = await sazumi_page_inspect()
