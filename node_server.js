@@ -1208,6 +1208,21 @@ async function sazumi_switch_finish() {
   sazumi_schedule_restart()
 }
 
+async function waitCaptcha(timeoutMs) {
+  const end = Date.now() + timeoutMs
+  let last = ""
+  while (Date.now() < end && sazumi_switch.sessionId) {
+    await sazumi_sleep(2500)
+    let info
+    try { info = await sazumi_page_inspect() } catch { continue }
+    const c = sazumi_classify(info)
+    if (c.state === "captcha") { last = ""; continue }
+    if (c.state === "logged_in" || last === c.state) return { info, c }
+    last = c.state
+  }
+  return null
+}
+
 async function sazumi_switch_advance(result) {
   const c = result.c
   const info = result.info
@@ -1251,8 +1266,14 @@ async function sazumi_switch_advance(result) {
     return
   }
   if (c.state === "captcha") {
-    if (c.input) sazumi_switch_set("captcha", "Snapchat meminta jawaban captcha.", true)
-    else sazumi_switch_set("captcha", "Snapchat menampilkan captcha interaktif (tantangan gambar) di browser engine. Jenis ini tidak bisa diisi lewat kolom teks dari HP, jadi login akun ini harus diselesaikan langsung di browser engine.", false)
+    if (c.input) {
+      sazumi_switch_set("captcha", "Snapchat meminta jawaban captcha.", true)
+      return
+    }
+    sazumi_switch_set("captcha", "Snapchat menampilkan captcha interaktif (tantangan gambar) di browser engine. Jenis ini tidak bisa diisi lewat kolom teks dari HP, jadi login akun ini harus diselesaikan langsung di browser engine. Setelah captcha selesai, login lanjut otomatis.", false)
+    const next = await waitCaptcha(300000)
+    if (next) await sazumi_switch_advance(next)
+    else if (sazumi_switch.sessionId) sazumi_switch_set("error", "Captcha tidak diselesaikan dalam 5 menit. Ulangi login dari awal.")
     return
   }
   if (c.state === "username") {
