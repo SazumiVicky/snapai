@@ -27,10 +27,8 @@ const sazumi_myai_uid = "b42f1f70-5a8b-4c53-8c25-34e7ec9e6781"
 const sazumi_cof = "CgzSlcAC/JCyAYqXuwE="
 const sazumi_refresh_ms = 7 * 60 * 1000
 const sazumi_switch_password = process.env.SWITCH_PASSWORD || crypto.randomBytes(12).toString("base64url")
-const sazumi_arkose_key = process.env.ARKOSE_PUBLIC_KEY || ""
-const sazumi_arkose_host = process.env.ARKOSE_API_HOST || "https://client-api.arkoselabs.com"
 const sazumi_gate_tokens = new Set()
-const sazumi_switch_html = "<!doctype html>\n<html lang=\"id\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Ganti Akun</title>\n<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n<link href=\"https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap\" rel=\"stylesheet\">\n<style>\n  :root{\n    --bg:#ffffff;\n    --ink:#121310;\n    --dim:#6c6f66;\n    --line:#e6e6e1;\n    --accent:#121310;\n    --field:#ffffff;\n    --err:#9f2a22;\n  }\n  *{box-sizing:border-box;margin:0;padding:0}\n  html,body{min-height:100%}\n  body{\n    background:var(--bg);\n    color:var(--ink);\n    font-family:\"Space Grotesk\",sans-serif;\n    display:flex;align-items:center;justify-content:center;\n    min-height:100dvh;padding:clamp(16px,5vw,28px);\n    -webkit-font-smoothing:antialiased;\n  }\n  .wrap{width:100%;max-width:480px}\n  .readout{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:14px;overflow:hidden;font-family:\"JetBrains Mono\",monospace;font-size:10.5px;color:var(--dim);margin-bottom:26px}\n  .readout div{padding:10px 10px;border-right:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n  .readout div:last-child{border-right:none}\n  .readout b{color:var(--ink);font-weight:500}\n  .readout .live{color:var(--ink)}\n  .kicker{font-family:\"JetBrains Mono\",monospace;font-size:11px;color:var(--dim);margin-bottom:14px}\n  h1{font-size:clamp(32px,9vw,46px);font-weight:600;letter-spacing:-0.04em;line-height:0.96;margin-bottom:14px}\n  .lede{font-size:15px;color:var(--dim);line-height:1.5;margin-bottom:26px}\n  .row{display:flex;align-items:center;gap:14px;border-top:1px solid var(--line);padding:15px 2px}\n  .row .tag{font-family:\"JetBrains Mono\",monospace;font-size:11px;color:var(--dim);width:84px;flex:none}\n  .row input{flex:1;min-width:0;border:none;background:transparent;font-family:\"JetBrains Mono\",monospace;font-size:15px;color:var(--ink);outline:none}\n  .row input::placeholder{color:#b7b8b1}\n  .rows{border-bottom:1px solid var(--line)}\n  .captcha-box{margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:14px;display:none}\n  .captcha-box.show{display:block}\n  .captcha-note{font-family:\"JetBrains Mono\",monospace;font-size:11px;color:var(--dim);margin-bottom:10px}\n  .btn{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:22px;background:var(--accent);color:#fff;border:none;border-radius:999px;font-family:\"Space Grotesk\",sans-serif;font-weight:600;font-size:15px;letter-spacing:-0.01em;padding:16px 24px;cursor:pointer}\n  .btn:hover{background:#000}\n  .btn:disabled{opacity:.45;cursor:not-allowed}\n  .btn .r{font-family:\"JetBrains Mono\",monospace;font-weight:500;font-size:13px;opacity:.55}\n  .btn-sub{margin-top:10px;background:#fff;color:var(--ink);border:1px solid var(--line)}\n  .btn-sub:hover{background:#f7f7f4}\n  .msg{margin-top:16px;font-family:\"JetBrains Mono\",monospace;font-size:12px;line-height:1.45;color:var(--dim);min-height:18px}\n  .msg.err{color:var(--err)}\n  .msg.ok{color:var(--ink)}\n  .status{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px;padding-top:14px;border-top:1px solid var(--line);font-family:\"JetBrains Mono\",monospace;font-size:11px;color:var(--dim)}\n  .status b{color:var(--ink);font-weight:500}\n  .pulse{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--ink);margin-right:8px;vertical-align:middle}\n  .hide{display:none}\n  @media (max-width:440px){\n    .readout{grid-template-columns:repeat(2,minmax(0,1fr))}\n    .readout div:nth-child(2){border-right:none}\n    .readout div:nth-child(1),.readout div:nth-child(2){border-bottom:1px solid var(--line)}\n    .row{flex-direction:column;align-items:stretch;gap:6px;padding:13px 2px}\n    .row .tag{width:auto}\n  }\n</style>\n</head>\n<body>\n  <div class=\"wrap\">\n    <div class=\"readout\">\n      <div>host <b id=\"m-host\">snapai</b></div>\n      <div>mem <b id=\"m-mem\">--</b></div>\n      <div>mode <b>http</b></div>\n      <div class=\"live\" id=\"m-live\">online</div>\n    </div>\n    <div class=\"kicker\">snapai / my-ai</div>\n    <h1 id=\"page-title\">Akses halaman</h1>\n    <p class=\"lede\" id=\"page-lede\">Masukkan sandi halaman untuk membuka pengaturan akun My AI.</p>\n\n    <form id=\"gate-form\">\n      <div class=\"rows\">\n        <div class=\"row\">\n          <span class=\"tag\">sandi</span>\n          <input id=\"gate-pass\" type=\"password\" autocomplete=\"current-password\" placeholder=\"sandi halaman\" required>\n        </div>\n      </div>\n      <button class=\"btn\" id=\"gate-btn\" type=\"submit\">Buka halaman <span class=\"r\">return</span></button>\n    </form>\n\n    <form id=\"login-form\" class=\"hide\">\n      <div class=\"rows\">\n        <div class=\"row\">\n          <span class=\"tag\">username</span>\n          <input id=\"u-id\" type=\"text\" spellcheck=\"false\" autocomplete=\"username\" placeholder=\"username atau email\" required>\n        </div>\n        <div class=\"row\" id=\"row-pass\">\n          <span class=\"tag\">password</span>\n          <input id=\"u-pass\" type=\"password\" autocomplete=\"current-password\" placeholder=\"kata sandi snapchat\">\n        </div>\n        <div class=\"row hide\" id=\"row-code\">\n          <span class=\"tag\" id=\"code-tag\">otp</span>\n          <input id=\"u-code\" type=\"text\" inputmode=\"numeric\" autocomplete=\"one-time-code\" placeholder=\"kode verifikasi\">\n        </div>\n      </div>\n      <div class=\"captcha-box\" id=\"captcha-box\">\n        <div class=\"captcha-note\" id=\"captcha-note\">Selesaikan verifikasi captcha lalu lanjutkan.</div>\n        <div id=\"captcha-mount\"></div>\n      </div>\n      <button class=\"btn\" id=\"login-btn\" type=\"submit\"><span id=\"login-btn-label\">Masuk &amp; simpan sesi</span> <span class=\"r\">return</span></button>\n      <button class=\"btn btn-sub hide\" id=\"reset-btn\" type=\"button\">Ulangi dari awal <span class=\"r\">reset</span></button>\n    </form>\n\n    <div class=\"msg\" id=\"msg\"></div>\n    <div class=\"status\">\n      <span><span class=\"pulse\"></span><span id=\"st-left\">memeriksa status</span></span>\n      <span id=\"st-right\">pure http</span>\n    </div>\n  </div>\n\n<script>\nconst sazumi_ui = {\n  token: \"\",\n  loginSessionId: \"\",\n  step: \"login\",\n  arkoseKey: \"\",\n  arkoseHost: \"https://client-api.arkoselabs.com\",\n  arkoseToken: \"\",\n  recaptchaToken: \"\",\n  arkoseLoaded: false,\n  recaptchaLoaded: false\n}\n\nfunction sazumi_el(id) {\n  return document.getElementById(id)\n}\n\nfunction sazumi_set_msg(text, kind) {\n  const el = sazumi_el(\"msg\")\n  el.textContent = text || \"\"\n  el.className = \"msg\" + (kind ? \" \" + kind : \"\")\n}\n\nfunction sazumi_show_login_view() {\n  sazumi_el(\"gate-form\").classList.add(\"hide\")\n  sazumi_el(\"login-form\").classList.remove(\"hide\")\n  sazumi_el(\"page-title\").textContent = \"Ganti akun\"\n  sazumi_el(\"page-lede\").textContent = \"Masukkan akun Snapchat untuk My AI. Server login langsung lewat HTTP dan menyimpan sesi otomatis.\"\n  sazumi_set_msg(\"\", \"\")\n  if (sazumi_ui.arkoseKey) sazumi_mount_arkose()\n}\n\nfunction sazumi_reset_flow() {\n  sazumi_ui.loginSessionId = \"\"\n  sazumi_ui.step = \"login\"\n  sazumi_ui.arkoseToken = \"\"\n  sazumi_ui.recaptchaToken = \"\"\n  sazumi_el(\"row-code\").classList.add(\"hide\")\n  sazumi_el(\"u-code\").value = \"\"\n  sazumi_el(\"u-id\").disabled = false\n  sazumi_el(\"u-pass\").disabled = false\n  sazumi_el(\"reset-btn\").classList.add(\"hide\")\n  sazumi_el(\"login-btn-label\").textContent = \"Masuk & simpan sesi\"\n  if (!sazumi_ui.arkoseKey) sazumi_el(\"captcha-box\").classList.remove(\"show\")\n  sazumi_set_msg(\"\", \"\")\n}\n\nfunction sazumi_mount_arkose() {\n  if (!sazumi_ui.arkoseKey || sazumi_ui.arkoseLoaded) return\n  sazumi_ui.arkoseLoaded = true\n  const box = sazumi_el(\"captcha-box\")\n  box.classList.add(\"show\")\n  sazumi_el(\"captcha-note\").textContent = \"Selesaikan Arkose captcha sebelum menekan tombol masuk.\"\n  window.sazumi_setup_arkose = function(enforcement) {\n    enforcement.setConfig({\n      selector: \"#captcha-mount\",\n      mode: \"inline\",\n      onCompleted: function(res) {\n        sazumi_ui.arkoseToken = res && res.token ? String(res.token) : \"\"\n        sazumi_set_msg(\"Captcha selesai, silakan lanjutkan.\", \"ok\")\n      },\n      onError: function() {\n        sazumi_set_msg(\"Gagal memuat Arkose captcha.\", \"err\")\n      }\n    })\n  }\n  const sc = document.createElement(\"script\")\n  sc.src = sazumi_ui.arkoseHost.replace(/\\/+$/, \"\") + \"/v2/\" + encodeURIComponent(sazumi_ui.arkoseKey) + \"/api.js\"\n  sc.setAttribute(\"data-callback\", \"sazumi_setup_arkose\")\n  sc.async = true\n  document.head.appendChild(sc)\n}\n\nfunction sazumi_mount_recaptcha(siteKey) {\n  const box = sazumi_el(\"captcha-box\")\n  const mount = sazumi_el(\"captcha-mount\")\n  box.classList.add(\"show\")\n  mount.innerHTML = \"\"\n  sazumi_el(\"captcha-note\").textContent = \"Snapchat meminta verifikasi captcha.\"\n  function sazumi_render_rc() {\n    if (!window.grecaptcha) return\n    window.grecaptcha.render(mount, {\n      sitekey: siteKey,\n      callback: function(tok) {\n        sazumi_ui.recaptchaToken = String(tok || \"\")\n        sazumi_set_msg(\"Captcha selesai, klik lanjutkan.\", \"ok\")\n      }\n    })\n  }\n  if (sazumi_ui.recaptchaLoaded && window.grecaptcha) {\n    sazumi_render_rc()\n    return\n  }\n  sazumi_ui.recaptchaLoaded = true\n  window.sazumi_rc_ready = sazumi_render_rc\n  const sc = document.createElement(\"script\")\n  sc.src = \"https://www.google.com/recaptcha/api.js?onload=sazumi_rc_ready&render=explicit\"\n  sc.async = true\n  document.head.appendChild(sc)\n}\n\nasync function sazumi_fetch_json(url, payload) {\n  const headers = { \"content-type\": \"application/json\" }\n  if (sazumi_ui.token) headers[\"x-sazumi-gate\"] = sazumi_ui.token\n  const res = await fetch(url, {\n    method: payload ? \"POST\" : \"GET\",\n    headers: payload ? headers : (sazumi_ui.token ? { \"x-sazumi-gate\": sazumi_ui.token } : {}),\n    body: payload ? JSON.stringify(payload) : undefined\n  })\n  const data = await res.json().catch(function() { return { state: \"error\", detail: \"respons tidak valid\" } })\n  return { ok: res.ok, status: res.status, data }\n}\n\nasync function sazumi_load_meta() {\n  const r = await sazumi_fetch_json(\"/switch/meta\", null)\n  if (!r.ok) return\n  const d = r.data\n  sazumi_el(\"m-host\").textContent = d.host || \"snapai\"\n  sazumi_el(\"m-mem\").textContent = (d.mem_mb || \"--\") + \"mb\"\n  sazumi_el(\"m-live\").textContent = d.ready ? \"online\" : \"siaga\"\n  sazumi_el(\"st-left\").innerHTML = d.uid_loaded ? \"aktif &middot; <b>terhubung</b>\" : \"belum ada sesi\"\n  sazumi_el(\"st-right\").textContent = d.ready ? \"sesi tersimpan\" : \"menunggu login\"\n  sazumi_ui.arkoseKey = d.arkose_public_key || \"\"\n  if (d.arkose_api_host) sazumi_ui.arkoseHost = d.arkose_api_host\n  if (d.authed) sazumi_show_login_view()\n}\n\nasync function sazumi_handle_state(resData) {\n  const st = resData.state\n  if (resData.login_session_id) sazumi_ui.loginSessionId = resData.login_session_id\n  if (st === \"ok\") {\n    sazumi_set_msg(\"Berhasil masuk. Sesi baru tersimpan dan My AI aktif.\", \"ok\")\n    sazumi_el(\"st-left\").innerHTML = \"aktif &middot; <b>akun baru</b>\"\n    sazumi_el(\"st-right\").textContent = \"sesi diperbarui\"\n    sazumi_el(\"reset-btn\").classList.remove(\"hide\")\n    sazumi_el(\"login-btn-label\").textContent = \"Selesai\"\n    await sazumi_load_meta()\n    return\n  }\n  if (st === \"password\") {\n    const pw = sazumi_el(\"u-pass\").value\n    if (pw && sazumi_ui.step === \"login\") {\n      sazumi_ui.step = \"password\"\n      sazumi_set_msg(\"Mengirim kata sandi...\", \"\")\n      const ans = await sazumi_fetch_json(\"/switch/answer\", {\n        login_session_id: sazumi_ui.loginSessionId,\n        field: \"password\",\n        value: pw\n      })\n      await sazumi_handle_state(ans.data)\n      return\n    }\n    sazumi_ui.step = \"password\"\n    sazumi_el(\"u-id\").disabled = true\n    sazumi_el(\"reset-btn\").classList.remove(\"hide\")\n    sazumi_el(\"login-btn-label\").textContent = \"Kirim password\"\n    sazumi_set_msg(resData.detail || \"Masukkan kata sandi Snapchat.\", \"\")\n    sazumi_el(\"u-pass\").focus()\n    return\n  }\n  if (st === \"otp\" || st === \"tfa\" || st === \"totp\") {\n    sazumi_ui.step = st\n    sazumi_el(\"u-id\").disabled = true\n    sazumi_el(\"u-pass\").disabled = true\n    sazumi_el(\"row-code\").classList.remove(\"hide\")\n    sazumi_el(\"code-tag\").textContent = st\n    sazumi_el(\"reset-btn\").classList.remove(\"hide\")\n    sazumi_el(\"login-btn-label\").textContent = \"Verifikasi kode\"\n    sazumi_set_msg(resData.detail || \"Masukkan kode verifikasi yang dikirim Snapchat.\", \"\")\n    sazumi_el(\"u-code\").focus()\n    return\n  }\n  if (st === \"captcha\") {\n    sazumi_ui.step = \"captcha\"\n    sazumi_el(\"reset-btn\").classList.remove(\"hide\")\n    sazumi_el(\"login-btn-label\").textContent = \"Kirim captcha\"\n    const sk = resData.challenge_meta && resData.challenge_meta.site_key ? resData.challenge_meta.site_key : \"\"\n    if (sk) sazumi_mount_recaptcha(sk)\n    sazumi_set_msg(\"Selesaikan captcha lalu tekan tombol kirim.\", \"\")\n    return\n  }\n  sazumi_el(\"reset-btn\").classList.remove(\"hide\")\n  sazumi_set_msg(resData.detail || \"Login gagal.\", \"err\")\n}\n\nasync function sazumi_submit_gate(ev) {\n  ev.preventDefault()\n  const btn = sazumi_el(\"gate-btn\")\n  btn.disabled = true\n  sazumi_set_msg(\"Memeriksa sandi...\", \"\")\n  const r = await sazumi_fetch_json(\"/switch/auth\", { password: sazumi_el(\"gate-pass\").value })\n  btn.disabled = false\n  if (r.ok && r.data.ok) {\n    sazumi_ui.token = r.data.token || \"\"\n    sazumi_show_login_view()\n    return\n  }\n  sazumi_set_msg(r.data.error || \"Sandi salah.\", \"err\")\n}\n\nasync function sazumi_submit_login(ev) {\n  ev.preventDefault()\n  const btn = sazumi_el(\"login-btn\")\n  btn.disabled = true\n  try {\n    if (sazumi_ui.step === \"login\") {\n      sazumi_set_msg(\"Menghubungi server login Snapchat...\", \"\")\n      const r = await sazumi_fetch_json(\"/switch/login\", {\n        identifier: sazumi_el(\"u-id\").value.trim(),\n        arkose_token: sazumi_ui.arkoseToken\n      })\n      await sazumi_handle_state(r.data)\n    } else if (sazumi_ui.step === \"password\") {\n      sazumi_set_msg(\"Mengirim password...\", \"\")\n      const r = await sazumi_fetch_json(\"/switch/answer\", {\n        login_session_id: sazumi_ui.loginSessionId,\n        field: \"password\",\n        value: sazumi_el(\"u-pass\").value\n      })\n      await sazumi_handle_state(r.data)\n    } else if (sazumi_ui.step === \"otp\" || sazumi_ui.step === \"tfa\" || sazumi_ui.step === \"totp\") {\n      sazumi_set_msg(\"Memverifikasi kode...\", \"\")\n      const r = await sazumi_fetch_json(\"/switch/answer\", {\n        login_session_id: sazumi_ui.loginSessionId,\n        field: sazumi_ui.step,\n        value: sazumi_el(\"u-code\").value.trim()\n      })\n      await sazumi_handle_state(r.data)\n    } else if (sazumi_ui.step === \"captcha\") {\n      sazumi_set_msg(\"Mengirim hasil captcha...\", \"\")\n      const r = await sazumi_fetch_json(\"/switch/answer\", {\n        login_session_id: sazumi_ui.loginSessionId,\n        field: \"captcha\",\n        value: sazumi_ui.recaptchaToken || sazumi_ui.arkoseToken\n      })\n      await sazumi_handle_state(r.data)\n    }\n  } finally {\n    btn.disabled = false\n  }\n}\n\nsazumi_el(\"gate-form\").addEventListener(\"submit\", sazumi_submit_gate)\nsazumi_el(\"login-form\").addEventListener(\"submit\", sazumi_submit_login)\nsazumi_el(\"reset-btn\").addEventListener(\"click\", sazumi_reset_flow)\nsazumi_load_meta()\n</script>\n</body>\n</html>"
+const sazumi_switch_html = "<!doctype html>\n<html lang=\"id\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Ganti Akun</title>\n<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n<link href=\"https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap\" rel=\"stylesheet\">\n<style>\n  :root{\n    --bg:#ffffff;\n    --ink:#121310;\n    --dim:#6c6f66;\n    --line:#e6e6e1;\n    --accent:#121310;\n    --field:#ffffff;\n    --err:#9f2a22;\n  }\n  *{box-sizing:border-box;margin:0;padding:0}\n  html,body{min-height:100%}\n  body{\n    background:var(--bg);\n    color:var(--ink);\n    font-family:\"Space Grotesk\",sans-serif;\n    display:flex;align-items:center;justify-content:center;\n    min-height:100dvh;padding:clamp(16px,5vw,28px);\n    -webkit-font-smoothing:antialiased;\n  }\n  .wrap{width:100%;max-width:480px}\n  .readout{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:14px;overflow:hidden;font-family:\"JetBrains Mono\",monospace;font-size:10.5px;color:var(--dim);margin-bottom:26px}\n  .readout div{padding:10px 10px;border-right:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n  .readout div:last-child{border-right:none}\n  .readout b{color:var(--ink);font-weight:500}\n  .readout .live{color:var(--ink)}\n  .kicker{font-family:\"JetBrains Mono\",monospace;font-size:11px;color:var(--dim);margin-bottom:14px}\n  h1{font-size:clamp(32px,9vw,46px);font-weight:600;letter-spacing:-0.04em;line-height:0.96;margin-bottom:14px}\n  .lede{font-size:15px;color:var(--dim);line-height:1.5;margin-bottom:26px}\n  .row{display:flex;align-items:center;gap:14px;border-top:1px solid var(--line);padding:15px 2px}\n  .row .tag{font-family:\"JetBrains Mono\",monospace;font-size:11px;color:var(--dim);width:84px;flex:none}\n  .row input{flex:1;min-width:0;border:none;background:transparent;font-family:\"JetBrains Mono\",monospace;font-size:15px;color:var(--ink);outline:none}\n  .row input::placeholder{color:#b7b8b1}\n  .rows{border-bottom:1px solid var(--line)}\n  .captcha-box{margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:14px;display:none}\n  .captcha-box.show{display:block}\n  .captcha-note{font-family:\"JetBrains Mono\",monospace;font-size:11px;color:var(--dim);margin-bottom:10px}\n  .btn{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:22px;background:var(--accent);color:#fff;border:none;border-radius:999px;font-family:\"Space Grotesk\",sans-serif;font-weight:600;font-size:15px;letter-spacing:-0.01em;padding:16px 24px;cursor:pointer}\n  .btn:hover{background:#000}\n  .btn:disabled{opacity:.45;cursor:not-allowed}\n  .btn .r{font-family:\"JetBrains Mono\",monospace;font-weight:500;font-size:13px;opacity:.55}\n  .btn-sub{margin-top:10px;background:#fff;color:var(--ink);border:1px solid var(--line)}\n  .btn-sub:hover{background:#f7f7f4}\n  .msg{margin-top:16px;font-family:\"JetBrains Mono\",monospace;font-size:12px;line-height:1.45;color:var(--dim);min-height:18px}\n  .msg.err{color:var(--err)}\n  .msg.ok{color:var(--ink)}\n  .status{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px;padding-top:14px;border-top:1px solid var(--line);font-family:\"JetBrains Mono\",monospace;font-size:11px;color:var(--dim)}\n  .status b{color:var(--ink);font-weight:500}\n  .pulse{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--ink);margin-right:8px;vertical-align:middle}\n  .hide{display:none}\n  @media (max-width:440px){\n    .readout{grid-template-columns:repeat(2,minmax(0,1fr))}\n    .readout div:nth-child(2){border-right:none}\n    .readout div:nth-child(1),.readout div:nth-child(2){border-bottom:1px solid var(--line)}\n    .row{flex-direction:column;align-items:stretch;gap:6px;padding:13px 2px}\n    .row .tag{width:auto}\n  }\n</style>\n</head>\n<body>\n  <div class=\"wrap\">\n    <div class=\"readout\">\n      <div>host <b id=\"m-host\">snapai</b></div>\n      <div>mem <b id=\"m-mem\">--</b></div>\n      <div>mode <b>cdp</b></div>\n      <div class=\"live\" id=\"m-live\">online</div>\n    </div>\n    <div class=\"kicker\">snapai / my-ai</div>\n    <h1 id=\"page-title\">Akses halaman</h1>\n    <p class=\"lede\" id=\"page-lede\">Masukkan sandi halaman untuk membuka pengaturan akun My AI.</p>\n\n    <form id=\"gate-form\">\n      <div class=\"rows\">\n        <div class=\"row\">\n          <span class=\"tag\">sandi</span>\n          <input id=\"gate-pass\" type=\"password\" autocomplete=\"current-password\" placeholder=\"sandi halaman\" required>\n        </div>\n      </div>\n      <button class=\"btn\" id=\"gate-btn\" type=\"submit\">Buka halaman <span class=\"r\">return</span></button>\n    </form>\n\n    <form id=\"login-form\" class=\"hide\">\n      <div class=\"rows\">\n        <div class=\"row\">\n          <span class=\"tag\">username</span>\n          <input id=\"u-id\" type=\"text\" spellcheck=\"false\" autocomplete=\"username\" placeholder=\"username atau email\" required>\n        </div>\n        <div class=\"row\" id=\"row-pass\">\n          <span class=\"tag\">password</span>\n          <input id=\"u-pass\" type=\"password\" autocomplete=\"current-password\" placeholder=\"kata sandi snapchat\" required>\n        </div>\n        <div class=\"row hide\" id=\"row-code\">\n          <span class=\"tag\" id=\"code-tag\">otp</span>\n          <input id=\"u-code\" type=\"text\" inputmode=\"numeric\" autocomplete=\"one-time-code\" placeholder=\"kode verifikasi\">\n        </div>\n      </div>\n      <div class=\"captcha-box\" id=\"captcha-box\">\n        <div class=\"captcha-note\" id=\"captcha-note\">Selesaikan verifikasi captcha lalu lanjutkan.</div>\n        <div id=\"captcha-mount\"></div>\n      </div>\n      <button class=\"btn\" id=\"login-btn\" type=\"submit\"><span id=\"login-btn-label\">Masuk &amp; simpan sesi</span> <span class=\"r\">return</span></button>\n      <button class=\"btn btn-sub hide\" id=\"reset-btn\" type=\"button\">Ulangi dari awal <span class=\"r\">reset</span></button>\n    </form>\n\n    <div class=\"msg\" id=\"msg\"></div>\n    <div class=\"status\">\n      <span><span class=\"pulse\"></span><span id=\"st-left\">memeriksa status</span></span>\n      <span id=\"st-right\">browser engine</span>\n    </div>\n  </div>\n\n<script>\nconst sazumi_ui = {\n  token: \"\",\n  step: \"login\",\n  polling: false\n}\n\nfunction sazumi_el(id) {\n  return document.getElementById(id)\n}\n\nfunction sazumi_set_msg(text, kind) {\n  const el = sazumi_el(\"msg\")\n  el.textContent = text || \"\"\n  el.className = \"msg\" + (kind ? \" \" + kind : \"\")\n}\n\nfunction sazumi_show_login_view() {\n  sazumi_el(\"gate-form\").classList.add(\"hide\")\n  sazumi_el(\"login-form\").classList.remove(\"hide\")\n  sazumi_el(\"page-title\").textContent = \"Ganti akun\"\n  sazumi_el(\"page-lede\").textContent = \"Masukkan akun Snapchat untuk My AI. Browser engine login ke web Snapchat lalu sesi baru disimpan otomatis.\"\n  sazumi_set_msg(\"\", \"\")\n}\n\nfunction sazumi_reset_flow() {\n  sazumi_ui.step = \"login\"\n  sazumi_ui.polling = false\n  sazumi_el(\"row-code\").classList.add(\"hide\")\n  sazumi_el(\"u-code\").value = \"\"\n  sazumi_el(\"u-id\").disabled = false\n  sazumi_el(\"u-pass\").disabled = false\n  sazumi_el(\"row-pass\").classList.remove(\"hide\")\n  sazumi_el(\"captcha-box\").classList.remove(\"show\")\n  sazumi_el(\"captcha-mount\").textContent = \"\"\n  sazumi_el(\"reset-btn\").classList.add(\"hide\")\n  sazumi_el(\"login-btn\").classList.remove(\"hide\")\n  sazumi_el(\"login-btn-label\").textContent = \"Masuk & simpan sesi\"\n  sazumi_set_msg(\"\", \"\")\n  sazumi_fetch_json(\"/switch/reset\", {})\n}\n\nfunction sazumi_show_code_row(tag, placeholder) {\n  sazumi_el(\"row-code\").classList.remove(\"hide\")\n  sazumi_el(\"code-tag\").textContent = tag\n  sazumi_el(\"u-code\").placeholder = placeholder\n  sazumi_el(\"u-code\").value = \"\"\n  sazumi_el(\"u-code\").focus()\n}\n\nasync function sazumi_fetch_json(url, payload) {\n  const headers = { \"content-type\": \"application/json\" }\n  if (sazumi_ui.token) headers[\"x-sazumi-gate\"] = sazumi_ui.token\n  const res = await fetch(url, {\n    method: payload ? \"POST\" : \"GET\",\n    headers: payload ? headers : (sazumi_ui.token ? { \"x-sazumi-gate\": sazumi_ui.token } : {}),\n    body: payload ? JSON.stringify(payload) : undefined\n  })\n  const data = await res.json().catch(function() { return { state: \"error\", detail: \"respons tidak valid\" } })\n  return { ok: res.ok, status: res.status, data }\n}\n\nasync function sazumi_load_meta() {\n  const r = await sazumi_fetch_json(\"/switch/meta\", null)\n  if (!r.ok) return\n  const d = r.data\n  sazumi_el(\"m-host\").textContent = d.host || \"snapai\"\n  sazumi_el(\"m-mem\").textContent = (d.mem_mb || \"--\") + \"mb\"\n  sazumi_el(\"m-live\").textContent = d.ready ? \"online\" : \"siaga\"\n  sazumi_el(\"st-left\").innerHTML = d.uid_loaded ? \"aktif &middot; <b>terhubung</b>\" : \"belum ada sesi\"\n  sazumi_el(\"st-right\").textContent = d.ready ? \"sesi tersimpan\" : \"menunggu login\"\n  if (d.authed) sazumi_show_login_view()\n}\n\nasync function sazumi_handle_state(d) {\n  const st = d.state\n  if (st === \"pending\") {\n    sazumi_set_msg(d.detail || \"Browser engine sedang memproses login...\", \"\")\n    return false\n  }\n  if (st === \"ok\") {\n    sazumi_ui.step = \"done\"\n    sazumi_set_msg(d.detail || \"Berhasil masuk. Sesi baru tersimpan dan My AI aktif.\", \"ok\")\n    sazumi_el(\"st-left\").innerHTML = \"aktif &middot; <b>akun baru</b>\"\n    sazumi_el(\"st-right\").textContent = \"sesi diperbarui\"\n    sazumi_el(\"row-code\").classList.add(\"hide\")\n    sazumi_el(\"captcha-box\").classList.remove(\"show\")\n    sazumi_el(\"reset-btn\").classList.remove(\"hide\")\n    sazumi_el(\"login-btn-label\").textContent = \"Selesai\"\n    return true\n  }\n  if (st === \"password\") {\n    sazumi_ui.step = \"password\"\n    sazumi_el(\"u-id\").disabled = true\n    sazumi_el(\"row-pass\").classList.remove(\"hide\")\n    sazumi_el(\"reset-btn\").classList.remove(\"hide\")\n    sazumi_el(\"login-btn-label\").textContent = \"Kirim password\"\n    sazumi_set_msg(d.detail || \"Masukkan kata sandi Snapchat.\", \"\")\n    sazumi_el(\"u-pass\").focus()\n    return true\n  }\n  if (st === \"otp\" || st === \"tfa\" || st === \"totp\") {\n    sazumi_ui.step = st\n    sazumi_el(\"u-id\").disabled = true\n    sazumi_el(\"u-pass\").disabled = true\n    sazumi_show_code_row(st, \"kode verifikasi\")\n    sazumi_el(\"reset-btn\").classList.remove(\"hide\")\n    sazumi_el(\"login-btn\").classList.remove(\"hide\")\n    sazumi_el(\"login-btn-label\").textContent = \"Verifikasi kode\"\n    sazumi_set_msg(d.detail || \"Snapchat meminta kode verifikasi. Masukkan kodenya di kolom \" + st + \".\", \"\")\n    return true\n  }\n  if (st === \"captcha\") {\n    sazumi_ui.step = \"captcha\"\n    sazumi_el(\"u-id\").disabled = true\n    sazumi_el(\"u-pass\").disabled = true\n    sazumi_el(\"reset-btn\").classList.remove(\"hide\")\n    if (d.input) {\n      sazumi_show_code_row(\"captcha\", \"jawaban captcha\")\n      sazumi_el(\"login-btn\").classList.remove(\"hide\")\n      sazumi_el(\"login-btn-label\").textContent = \"Kirim captcha\"\n      sazumi_set_msg(d.detail || \"Snapchat meminta jawaban captcha.\", \"\")\n    } else {\n      sazumi_el(\"row-code\").classList.add(\"hide\")\n      sazumi_el(\"captcha-box\").classList.add(\"show\")\n      sazumi_el(\"captcha-note\").textContent = \"Captcha interaktif terdeteksi.\"\n      sazumi_el(\"captcha-mount\").textContent = d.detail || \"Captcha ini berupa tantangan gambar/interaktif di browser engine dan tidak bisa diisi lewat kolom teks dari HP. Login akun ini harus diselesaikan langsung di browser engine.\"\n      sazumi_el(\"login-btn\").classList.add(\"hide\")\n      sazumi_set_msg(\"Captcha interaktif tidak bisa diselesaikan dari halaman ini.\", \"err\")\n    }\n    return true\n  }\n  if (st === \"idle\") {\n    return true\n  }\n  sazumi_el(\"reset-btn\").classList.remove(\"hide\")\n  sazumi_el(\"login-btn\").classList.remove(\"hide\")\n  sazumi_set_msg(d.detail || \"Login gagal.\", \"err\")\n  return true\n}\n\nasync function sazumi_poll_state() {\n  if (sazumi_ui.polling) return\n  sazumi_ui.polling = true\n  const started = Date.now()\n  try {\n    while (sazumi_ui.polling && Date.now() - started < 240000) {\n      await new Promise(function(r) { setTimeout(r, 1500) })\n      const r = await sazumi_fetch_json(\"/switch/state\", null)\n      if (r.status === 401) {\n        sazumi_set_msg(\"Akses ditolak, muat ulang halaman.\", \"err\")\n        return\n      }\n      const done = await sazumi_handle_state(r.data)\n      if (done) return\n    }\n    if (sazumi_ui.polling) sazumi_set_msg(\"Waktu tunggu login habis. Coba ulangi dari awal.\", \"err\")\n  } finally {\n    sazumi_ui.polling = false\n  }\n}\n\nasync function sazumi_submit_gate(ev) {\n  ev.preventDefault()\n  const btn = sazumi_el(\"gate-btn\")\n  btn.disabled = true\n  sazumi_set_msg(\"Memeriksa sandi...\", \"\")\n  const r = await sazumi_fetch_json(\"/switch/auth\", { password: sazumi_el(\"gate-pass\").value })\n  btn.disabled = false\n  if (r.ok && r.data.ok) {\n    sazumi_ui.token = r.data.token || \"\"\n    sazumi_show_login_view()\n    return\n  }\n  sazumi_set_msg(r.data.error || \"Sandi salah.\", \"err\")\n}\n\nasync function sazumi_submit_login(ev) {\n  ev.preventDefault()\n  if (sazumi_ui.step === \"done\") return\n  const btn = sazumi_el(\"login-btn\")\n  btn.disabled = true\n  try {\n    let r\n    if (sazumi_ui.step === \"login\") {\n      const identifier = sazumi_el(\"u-id\").value.trim()\n      const password = sazumi_el(\"u-pass\").value\n      if (!identifier || !password) {\n        sazumi_set_msg(\"Isi username dan password.\", \"err\")\n        return\n      }\n      sazumi_set_msg(\"Membuka halaman login Snapchat di browser engine...\", \"\")\n      r = await sazumi_fetch_json(\"/switch/login\", { identifier: identifier, password: password })\n    } else if (sazumi_ui.step === \"password\") {\n      sazumi_set_msg(\"Mengirim password...\", \"\")\n      r = await sazumi_fetch_json(\"/switch/answer\", { field: \"password\", value: sazumi_el(\"u-pass\").value })\n    } else {\n      sazumi_set_msg(\"Mengirim kode...\", \"\")\n      r = await sazumi_fetch_json(\"/switch/answer\", { field: sazumi_ui.step, value: sazumi_el(\"u-code\").value.trim() })\n    }\n    if (r.status === 401) {\n      sazumi_set_msg(\"Akses ditolak, muat ulang halaman.\", \"err\")\n      return\n    }\n    const done = await sazumi_handle_state(r.data)\n    if (!done) {\n      btn.disabled = false\n      await sazumi_poll_state()\n    }\n  } finally {\n    btn.disabled = false\n  }\n}\n\nsazumi_el(\"gate-form\").addEventListener(\"submit\", sazumi_submit_gate)\nsazumi_el(\"login-form\").addEventListener(\"submit\", sazumi_submit_login)\nsazumi_el(\"reset-btn\").addEventListener(\"click\", sazumi_reset_flow)\nsazumi_load_meta()\n</script>\n</body>\n</html>"
 
 const sazumi_ctx = {
   uid: process.env.SNAP_USER_ID || "",
@@ -519,16 +517,539 @@ function sazumi_check_password(input) {
   return crypto.timingSafeEqual(a, b)
 }
 
-async function sazumi_reload_after_switch(uid) {
-  if (uid) {
-    sazumi_ctx.uid = String(uid)
-    sazumi_ctx.uidBytes = sazumi_uuid_bytes(sazumi_ctx.uid)
+
+const sazumi_switch = {
+  state: "idle",
+  detail: "",
+  input: false,
+  ws: null,
+  seq: 0,
+  pending: new Map(),
+  browserContextId: "",
+  targetId: "",
+  sessionId: "",
+  password: "",
+  startedAt: 0,
+  running: false
+}
+
+function sazumi_switch_view() {
+  return { state: sazumi_switch.state, detail: sazumi_switch.detail, input: sazumi_switch.input }
+}
+
+function sazumi_switch_set(state, detail, input) {
+  sazumi_switch.state = state
+  sazumi_switch.detail = detail || ""
+  sazumi_switch.input = Boolean(input)
+}
+
+function sazumi_sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms))
+}
+
+function sazumi_cdp_origin() {
+  const raw = sazumi_cdp_url || "http://127.0.0.1:9333/json"
+  return new URL(raw).origin
+}
+
+async function sazumi_cdp_connect() {
+  if (sazumi_switch.ws && sazumi_switch.ws.readyState === 1) return
+  const ver = await (await fetch(sazumi_cdp_origin() + "/json/version")).json()
+  const ws = new globalThis.WebSocket(ver.webSocketDebuggerUrl)
+  await new Promise((res, rej) => {
+    ws.addEventListener("open", res, { once: true })
+    ws.addEventListener("error", rej, { once: true })
+  })
+  ws.addEventListener("message", (ev) => {
+    let m
+    try { m = JSON.parse(String(ev.data)) } catch { return }
+    if (m.id && sazumi_switch.pending.has(m.id)) {
+      const p = sazumi_switch.pending.get(m.id)
+      sazumi_switch.pending.delete(m.id)
+      p(m)
+    }
+  })
+  ws.addEventListener("close", () => {
+    if (sazumi_switch.ws === ws) sazumi_switch.ws = null
+    for (const p of sazumi_switch.pending.values()) p({ error: { message: "cdp closed" } })
+    sazumi_switch.pending.clear()
+  })
+  sazumi_switch.ws = ws
+}
+
+function sazumi_cdp_call(method, params, sessionId, timeoutMs = 20000) {
+  return new Promise((resolve, reject) => {
+    const ws = sazumi_switch.ws
+    if (!ws || ws.readyState !== 1) return reject(new Error("cdp tidak terhubung"))
+    const id = ++sazumi_switch.seq
+    const timer = setTimeout(() => {
+      sazumi_switch.pending.delete(id)
+      reject(new Error("cdp timeout " + method))
+    }, timeoutMs)
+    sazumi_switch.pending.set(id, (m) => {
+      clearTimeout(timer)
+      if (m.error) reject(new Error(method + ": " + (m.error.message || "error")))
+      else resolve(m.result || {})
+    })
+    ws.send(JSON.stringify({ id, method, params: params || {}, ...(sessionId ? { sessionId } : {}) }))
+  })
+}
+
+async function sazumi_page_eval(expression) {
+  const r = await sazumi_cdp_call("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, sazumi_switch.sessionId)
+  if (r.exceptionDetails) throw new Error("eval gagal")
+  return r.result ? r.result.value : undefined
+}
+
+async function sazumi_page_navigate(url) {
+  await sazumi_cdp_call("Page.navigate", { url }, sazumi_switch.sessionId)
+  await sazumi_sleep(1500)
+}
+
+const sazumi_inspect_expr = String.raw`(() => {
+  const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" }
+  const inputs = [...document.querySelectorAll("input,textarea")].filter(vis).map((e) => ({ tag: e.tagName, type: (e.type || "").toLowerCase(), name: e.name || "", id: e.id || "", ac: e.autocomplete || "", max: e.maxLength || -1, ph: e.placeholder || "" }))
+  const frames = [...document.querySelectorAll("iframe")].filter(vis).map((f) => ({ src: f.src || "", w: Math.round(f.getBoundingClientRect().width), h: Math.round(f.getBoundingClientRect().height) }))
+  const buttons = [...document.querySelectorAll("button")].filter(vis).map((b) => ({ type: b.type || "", text: (b.innerText || "").trim().slice(0, 40), disabled: b.disabled }))
+  const alerts = [...document.querySelectorAll('[role="alert"],[aria-live],p[class*="error" i],div[class*="error" i],span[class*="error" i]')].filter(vis).map((e) => (e.innerText || "").trim()).filter(Boolean).slice(0, 5)
+  return { url: location.href, text: (document.body ? document.body.innerText : "").slice(0, 3000), inputs, frames, buttons, alerts }
+})()`
+
+async function sazumi_page_inspect() {
+  for (let i = 0; i < 5; i++) {
+    try {
+      const v = await sazumi_page_eval(sazumi_inspect_expr)
+      if (v && typeof v === "object") return v
+    } catch {}
+    await sazumi_sleep(800)
   }
+  throw new Error("halaman browser engine tidak bisa dibaca")
+}
+
+function sazumi_classify(info) {
+  const url = String(info.url || "")
+  const text = String(info.text || "")
+  const low = text.toLowerCase()
+  const inputs = info.inputs || []
+  const frames = info.frames || []
+  const bigCaptcha = frames.find((f) => /arkoselabs|funcaptcha|recaptcha\/(api2|enterprise)\/bframe|hcaptcha.*frame=challenge|captcha/i.test(f.src) && f.w >= 250 && f.h >= 250)
+  const anyCaptcha = frames.find((f) => /arkoselabs|funcaptcha|recaptcha|hcaptcha|captcha/i.test(f.src))
+  if (bigCaptcha || (anyCaptcha && /verify|challenge|robot|captcha|puzzle/i.test(low) && !inputs.some((i) => i.type === "password"))) {
+    return { state: "captcha", input: false }
+  }
+  const codeInputs = inputs.filter((i) => i.type !== "password" && i.type !== "hidden" && i.id !== "username" && i.name !== "accountIdentifier" && (/one-time-code/.test(i.ac) || /code|otp|verif|token|pin/i.test(i.name + " " + i.id + " " + i.ph) || i.type === "tel" || i.type === "number" || (i.max > 0 && i.max <= 8)))
+  const codeUrl = /otp|verif|two|2fa|tfa|confirm|challenge|code/i.test(url)
+  const codeText = /verification code|enter the code|enter code|kode verifikasi|6-digit|six-digit|authentication code|authenticator|one-time|we sent|kami mengirim|masukkan kode/i.test(low)
+  if (codeInputs.length && (codeUrl || codeText || /one-time-code/.test(codeInputs[0].ac))) {
+    let kind = "otp"
+    if (/authenticator|authentication app|totp/i.test(low + " " + url)) kind = "totp"
+    else if (/two-factor|2fa|two factor|dua faktor/i.test(low + " " + url)) kind = "tfa"
+    return { state: kind, input: true }
+  }
+  if (/captcha/i.test(low) && !inputs.some((i) => i.type === "password")) {
+    const textCaptcha = inputs.find((i) => /captcha/i.test(i.name + i.id + i.ph))
+    return { state: "captcha", input: Boolean(textCaptcha) }
+  }
+  const pw = inputs.find((i) => i.type === "password")
+  if (pw) {
+    const err = sazumi_error_text(info)
+    return { state: "password", input: true, error: err }
+  }
+  if (/accounts\.snapchat\.com\/v2\/login/.test(url) && inputs.some((i) => i.id === "username" || i.name === "accountIdentifier")) {
+    return { state: "username", input: true, error: sazumi_error_text(info) }
+  }
+  if (/^https:\/\/www\.snapchat\.com\/web/.test(url)) return { state: "logged_in" }
+  if (/accounts\.snapchat\.com/.test(url) && /\blog ?out\b|\bkeluar\b/i.test(text) && !/\/v2\/login/.test(url)) return { state: "logged_in" }
+  return { state: "unknown" }
+}
+
+function sazumi_error_text(info) {
+  const pool = [...(info.alerts || []), ...String(info.text || "").split("\n")]
+  const hit = pool.find((t) => /incorrect|wrong password|not find|couldn't find|cannot find|no account|does not exist|invalid|too many|try again later|locked|disabled|salah|tidak ditemukan|coba lagi/i.test(t) && t.length < 220)
+  return hit ? hit.trim() : ""
+}
+async function sazumi_fill_selector(selector, value) {
+  const expr = `(() => {
+    const el = document.querySelector(${JSON.stringify(selector)})
+    if (!el) return false
+    el.focus()
+    const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+    const set = Object.getOwnPropertyDescriptor(proto, "value").set
+    set.call(el, "")
+    el.dispatchEvent(new Event("input", { bubbles: true }))
+    set.call(el, ${JSON.stringify(value)})
+    el.dispatchEvent(new Event("input", { bubbles: true }))
+    el.dispatchEvent(new Event("change", { bubbles: true }))
+    return el.value === ${JSON.stringify(value)}
+  })()`
+  return Boolean(await sazumi_page_eval(expr))
+}
+
+async function sazumi_fill_code(value) {
+  const expr = `(() => {
+    const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+    const all = [...document.querySelectorAll("input,textarea")].filter(vis).filter((e) => e.type !== "password" && e.type !== "hidden" && e.id !== "username" && e.name !== "accountIdentifier")
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set
+    const val = ${JSON.stringify(value)}
+    const boxes = all.filter((e) => e.maxLength === 1)
+    if (boxes.length > 1 && boxes.length >= val.length) {
+      boxes.forEach((el, i) => {
+        el.focus()
+        set.call(el, val[i] || "")
+        el.dispatchEvent(new Event("input", { bubbles: true }))
+        el.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: val[i] || "" }))
+        el.dispatchEvent(new Event("change", { bubbles: true }))
+      })
+      return true
+    }
+    const el = all.find((e) => /one-time-code/.test(e.autocomplete || "") || /code|otp|verif|token|pin|captcha/i.test((e.name || "") + (e.id || "") + (e.placeholder || ""))) || all[0]
+    if (!el) return false
+    el.focus()
+    set.call(el, val)
+    el.dispatchEvent(new Event("input", { bubbles: true }))
+    el.dispatchEvent(new Event("change", { bubbles: true }))
+    return true
+  })()`
+  return Boolean(await sazumi_page_eval(expr))
+}
+
+async function sazumi_click_submit() {
+  const expr = `(() => {
+    const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+    const btns = [...document.querySelectorAll("button")].filter(vis)
+    const b = btns.find((x) => x.type === "submit") || btns.find((x) => /next|log in|login|verify|submit|continue|confirm|lanjut|masuk|verifikasi/i.test(x.innerText || ""))
+    if (b) { b.click(); return true }
+    const f = document.querySelector("form")
+    if (f) { f.requestSubmit ? f.requestSubmit() : f.submit(); return true }
+    return false
+  })()`
+  return Boolean(await sazumi_page_eval(expr))
+}
+
+async function sazumi_wait_change(prevKey, timeoutMs) {
+  const end = Date.now() + timeoutMs
+  let last = null
+  let stable = 0
+  while (Date.now() < end) {
+    await sazumi_sleep(1200)
+    let info
+    try { info = await sazumi_page_inspect() } catch { continue }
+    const c = sazumi_classify(info)
+    const key = c.state + "|" + info.url
+    if (key !== prevKey) {
+      if (last === key) stable++
+      else { last = key; stable = 1 }
+      if (stable >= 2 || c.state === "logged_in") return { info, c }
+    } else if (c.state === "password" && c.error) {
+      return { info, c }
+    }
+  }
+  const info = await sazumi_page_inspect()
+  return { info, c: sazumi_classify(info) }
+}
+
+async function sazumi_switch_dispose() {
+  if (sazumi_switch.browserContextId && sazumi_switch.ws) {
+    try { await sazumi_cdp_call("Target.disposeBrowserContext", { browserContextId: sazumi_switch.browserContextId }) } catch {}
+  }
+  sazumi_switch.browserContextId = ""
+  sazumi_switch.targetId = ""
+  sazumi_switch.sessionId = ""
+  sazumi_switch.password = ""
+}
+
+async function sazumi_switch_open() {
+  await sazumi_switch_dispose()
+  await sazumi_cdp_connect()
+  const ctx = await sazumi_cdp_call("Target.createBrowserContext", { disposeOnDetach: false })
+  sazumi_switch.browserContextId = ctx.browserContextId
+  const tgt = await sazumi_cdp_call("Target.createTarget", { url: "about:blank", browserContextId: ctx.browserContextId })
+  sazumi_switch.targetId = tgt.targetId
+  const att = await sazumi_cdp_call("Target.attachToTarget", { targetId: tgt.targetId, flatten: true })
+  sazumi_switch.sessionId = att.sessionId
+  await sazumi_cdp_call("Page.enable", {}, sazumi_switch.sessionId)
+  await sazumi_page_navigate("https://accounts.snapchat.com/v2/login")
+  for (let i = 0; i < 15; i++) {
+    const info = await sazumi_page_inspect()
+    if ((info.inputs || []).some((x) => x.id === "username" || x.name === "accountIdentifier")) return
+    await sazumi_sleep(1000)
+  }
+  throw new Error("kolom username tidak muncul di halaman login Snapchat")
+}
+
+async function sazumi_default_page_session() {
+  const targets = await (await fetch(sazumi_cdp_origin() + "/json")).json()
+  const page = targets.find((t) => t.type === "page" && /snapchat\.com/.test(t.url || "")) || targets.find((t) => t.type === "page")
+  if (!page) {
+    const tgt = await sazumi_cdp_call("Target.createTarget", { url: "about:blank" })
+    const att = await sazumi_cdp_call("Target.attachToTarget", { targetId: tgt.targetId, flatten: true })
+    return { sessionId: att.sessionId, targetId: tgt.targetId }
+  }
+  const att = await sazumi_cdp_call("Target.attachToTarget", { targetId: page.id, flatten: true })
+  return { sessionId: att.sessionId, targetId: page.id }
+}
+
+async function sazumi_sync_default_context(cookies) {
+  const def = await sazumi_cdp_call("Storage.getCookies", {})
+  const snapOld = (def.cookies || []).filter((c) => /snapchat\.com$/.test(String(c.domain).replace(/^\./, "")))
+  for (const c of snapOld) {
+    try { await sazumi_cdp_call("Network.deleteCookies", { name: c.name, domain: c.domain, path: c.path }) } catch {}
+  }
+  const mapped = cookies.filter((c) => /snapchat\.com/.test(c.domain)).map((c) => {
+    const host = String(c.domain).replace(/^\./, "")
+    const item = {
+      name: c.name,
+      value: c.value,
+      url: "https://" + host + (c.path || "/"),
+      path: c.path || "/",
+      secure: Boolean(c.secure),
+      httpOnly: Boolean(c.httpOnly)
+    }
+    if (!/^__Host-/.test(c.name)) item.domain = c.domain
+    if (c.sameSite) item.sameSite = c.sameSite
+    if (c.expires && c.expires > 0) item.expires = c.expires
+    return item
+  })
+  if (mapped.length) await sazumi_cdp_call("Storage.setCookies", { cookies: mapped })
+}
+
+async function sazumi_read_app_identity(sessionId) {
+  const expr = `(async () => {
+    try {
+      const a = window.webpackChunk_snapchat_web_calling_app
+      let r = null
+      a.push([[Symbol("s")], {}, (x) => { r = x }])
+      a.pop()
+      const st = r(68047).M.getState()
+      const convs = (st.messaging && st.messaging.conversations) || {}
+      let conv = ""
+      for (const id of Object.keys(convs)) {
+        const c = convs[id] && convs[id].conversation
+        const parts = (c && c.participants) || []
+        if (parts.some((p) => p && p.participantId && p.participantId.str === "b42f1f70-5a8b-4c53-8c25-34e7ec9e6781")) { conv = id; break }
+      }
+      return { uid: String((st.auth && st.auth.userId) || ""), url: location.href, conv }
+    } catch (e) {
+      return { uid: "", url: location.href }
+    }
+  })()`
+  let last = { uid: "", url: "" }
+  for (let i = 0; i < 20; i++) {
+    try {
+      const r = await sazumi_cdp_call("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true }, sessionId)
+      const v = r.result && r.result.value
+      if (v) last = v
+      if (v && v.uid && v.conv) return v
+    } catch {}
+    await sazumi_sleep(1500)
+  }
+  return last
+}
+
+function sazumi_write_env(updates) {
+  const envPath = path.join(sazumi_dir, ".env")
+  const lines = fs.existsSync(envPath) ? fs.readFileSync(envPath, "utf8").split(/\r?\n/) : []
+  const seen = new Set()
+  const out = []
+  for (const line of lines) {
+    const i = line.indexOf("=")
+    if (i > 0 && !line.trim().startsWith("#")) {
+      const key = line.slice(0, i).trim()
+      if (Object.prototype.hasOwnProperty.call(updates, key)) {
+        out.push(key + "=" + updates[key])
+        seen.add(key)
+        continue
+      }
+    }
+    out.push(line)
+  }
+  for (const [k, v] of Object.entries(updates)) {
+    if (!seen.has(k)) out.push(k + "=" + v)
+  }
+  while (out.length && out[out.length - 1] === "") out.pop()
+  fs.writeFileSync(envPath, out.join("\n") + "\n", { mode: 0o600 })
+  try { fs.chmodSync(envPath, 0o600) } catch {}
+  for (const [k, v] of Object.entries(updates)) process.env[k] = String(v)
+}
+
+function sazumi_schedule_restart() {
+  const script = [
+    "sleep 3",
+    "for pid in $(ps -eo pid=,args= | awk '($2 ~ /(^|\\/)python3$/ && $3 ~ /sazumi_cffi_bridge\\.py$/) || ($2 ~ /(^|\\/)node$/ && $3 == \"node_server.js\") {print $1}'); do kill \"$pid\" 2>/dev/null; done",
+    "sleep 2",
+    "cd " + JSON.stringify(sazumi_dir),
+    "set -a",
+    ". ./.env",
+    "set +a",
+    "nohup uv run --with curl_cffi --with aiohttp --with cryptography python3 sazumi_cffi_bridge.py >> /tmp/bridge.log 2>&1 &",
+    "sleep 3",
+    "nohup node node_server.js >> /tmp/node_server.log 2>&1 &"
+  ].join("\n")
+  const child = spawn("bash", ["-c", script], { detached: true, stdio: "ignore" })
+  child.unref()
+}
+async function sazumi_switch_finish() {
+  sazumi_switch_set("pending", "Login berhasil, mengambil sesi dari browser engine...")
+  let info = await sazumi_page_inspect()
+  if (!/^https:\/\/www\.snapchat\.com\/web/.test(info.url)) {
+    await sazumi_page_navigate("https://www.snapchat.com/web/")
+  }
+  const ident = await sazumi_read_app_identity(sazumi_switch.sessionId)
+  const cookies = (await sazumi_cdp_call("Storage.getCookies", { browserContextId: sazumi_switch.browserContextId })).cookies || []
+  const jar = {}
+  for (const c of cookies) {
+    if (/snapchat\.com/.test(c.domain) && c.value) {
+      jar[c.domain] = jar[c.domain] || {}
+      jar[c.domain][c.name] = c.value
+    }
+  }
+  const hasScAt = Object.values(jar).some((m) => m.sc_at)
+  const hasAuth = Object.values(jar).some((m) => m["__Host-sc-a-auth-session"])
+  if (!hasScAt || !hasAuth) {
+    await sazumi_switch_dispose()
+    sazumi_switch_set("error", "Login terlihat berhasil tetapi cookie sesi (sc_at / auth-session) tidak ditemukan.")
+    return
+  }
+  const uid = ident.uid || ""
+  if (!uid) {
+    await sazumi_switch_dispose()
+    sazumi_switch_set("error", "Login berhasil tetapi userId akun tidak bisa dibaca dari web app.")
+    return
+  }
+  const conv = String(ident.conv || "")
+  const b64 = Buffer.from(JSON.stringify({ uid, cookies: jar }), "utf8").toString("base64")
+  const updates = { SNAP_SESSION_B64: b64, SNAP_USER_ID: uid }
+  if (conv) updates.SNAP_MYAI_CONV = conv
+  await sazumi_sync_default_context(cookies)
+  sazumi_write_env(updates)
+  try {
+    const def = await sazumi_default_page_session()
+    await sazumi_cdp_call("Page.navigate", { url: "https://www.snapchat.com/web/" }, def.sessionId)
+    try { await sazumi_cdp_call("Target.detachFromTarget", { sessionId: def.sessionId }) } catch {}
+  } catch {}
+  await sazumi_switch_dispose()
+  sazumi_ctx.uid = uid
+  sazumi_ctx.uidBytes = sazumi_uuid_bytes(uid)
   sazumi_ctx.convVersion = 0n
   sazumi_ctx.lastMid = 0
+  sazumi_switch_set("ok", "Berhasil masuk. Sesi akun baru tersimpan, bridge dan server My AI dimulai ulang otomatis." + (conv ? "" : " ID percakapan My AI tidak ditemukan di web app, nilai SNAP_MYAI_CONV lama tetap dipakai."))
+  sazumi_schedule_restart()
+}
+
+async function sazumi_switch_advance(result) {
+  const c = result.c
+  const info = result.info
+  if (c.state === "logged_in") {
+    await sazumi_switch_finish()
+    return
+  }
+  if (c.state === "password") {
+    if (c.error) {
+      sazumi_switch_set("error", "Snapchat menolak login: " + c.error)
+      return
+    }
+    if (sazumi_switch.password) {
+      const pw = sazumi_switch.password
+      sazumi_switch.password = ""
+      const ok = await sazumi_fill_selector("#password, input[type=password]", pw)
+      if (!ok) {
+        sazumi_switch_set("password", "Kolom password tidak bisa diisi otomatis, masukkan password lagi.")
+        return
+      }
+      const before = "password|" + info.url
+      await sazumi_click_submit()
+      const next = await sazumi_wait_change(before, 30000)
+      if (next.c.state === "password") {
+        const err = sazumi_error_text(next.info)
+        if (err) {
+          sazumi_switch_set("error", "Snapchat menolak login: " + err)
+          return
+        }
+        sazumi_switch_set("password", "Snapchat masih meminta password. Periksa password lalu kirim ulang.")
+        return
+      }
+      await sazumi_switch_advance(next)
+      return
+    }
+    sazumi_switch_set("password", "Masukkan kata sandi Snapchat.")
+    return
+  }
+  if (c.state === "otp" || c.state === "tfa" || c.state === "totp") {
+    sazumi_switch_set(c.state, "Snapchat meminta kode verifikasi. Masukkan kode tersebut.")
+    return
+  }
+  if (c.state === "captcha") {
+    if (c.input) sazumi_switch_set("captcha", "Snapchat meminta jawaban captcha.", true)
+    else sazumi_switch_set("captcha", "Snapchat menampilkan captcha interaktif (tantangan gambar) di browser engine. Jenis ini tidak bisa diisi lewat kolom teks dari HP, jadi login akun ini harus diselesaikan langsung di browser engine.", false)
+    return
+  }
+  if (c.state === "username") {
+    sazumi_switch_set("error", c.error ? "Snapchat menolak username: " + c.error : "Snapchat kembali ke halaman username. Periksa username lalu ulangi.")
+    return
+  }
+  const err = sazumi_error_text(info)
+  sazumi_switch_set("error", err ? "Snapchat menolak login: " + err : "Status login tidak dikenali di halaman " + String(info.url || "").split("?")[0] + ". Isi halaman: " + String(info.text || "").split("\n").filter(Boolean).slice(0, 4).join(" / ").slice(0, 200))
+}
+
+async function sazumi_switch_start(identifier, password) {
+  sazumi_switch.running = true
+  sazumi_switch.startedAt = Date.now()
+  sazumi_switch_set("pending", "Membuka halaman login Snapchat di browser engine...")
   try {
-    await sazumi_refresh_browserless()
-  } catch {}
+    await sazumi_switch_open()
+    const filled = await sazumi_fill_selector("#username, input[name=accountIdentifier]", identifier)
+    if (!filled) throw new Error("username tidak bisa diisi")
+    sazumi_switch.password = password
+    const info = await sazumi_page_inspect()
+    await sazumi_click_submit()
+    sazumi_switch_set("pending", "Username terkirim, menunggu halaman berikutnya...")
+    const next = await sazumi_wait_change("username|" + info.url, 30000)
+    await sazumi_switch_advance(next)
+  } catch (e) {
+    sazumi_switch_set("error", "Gagal menjalankan login di browser engine: " + String(e && e.message ? e.message : e))
+  } finally {
+    sazumi_switch.password = ""
+    sazumi_switch.running = false
+  }
+}
+
+async function sazumi_switch_answer(field, value) {
+  sazumi_switch.running = true
+  try {
+    if (!sazumi_switch.sessionId) {
+      sazumi_switch_set("error", "Tidak ada proses login aktif. Ulangi dari awal.")
+      return
+    }
+    await sazumi_cdp_connect()
+    const info = await sazumi_page_inspect()
+    const before = sazumi_classify(info).state + "|" + info.url
+    if (field === "password") {
+      const ok = await sazumi_fill_selector("#password, input[type=password]", value)
+      if (!ok) {
+        sazumi_switch_set("password", "Kolom password tidak ditemukan di browser engine.")
+        return
+      }
+    } else {
+      const ok = await sazumi_fill_code(value)
+      if (!ok) {
+        sazumi_switch_set(field || "otp", "Kolom kode tidak ditemukan di browser engine.")
+        return
+      }
+    }
+    await sazumi_click_submit()
+    sazumi_switch_set("pending", "Memeriksa jawaban di browser engine...")
+    const next = await sazumi_wait_change(before, 30000)
+    if (field !== "password" && next.c.state === field) {
+      const err = sazumi_error_text(next.info)
+      sazumi_switch_set(field, err ? "Kode ditolak: " + err : "Kode belum diterima Snapchat. Periksa lalu kirim ulang.")
+      return
+    }
+    await sazumi_switch_advance(next)
+  } catch (e) {
+    sazumi_switch_set("error", "Gagal mengirim jawaban: " + String(e && e.message ? e.message : e))
+  } finally {
+    sazumi_switch.running = false
+  }
 }
 
 function sazumi_parse_query(urlStr) {
@@ -539,6 +1060,8 @@ function sazumi_parse_query(urlStr) {
   if (u.pathname === "/switch/meta") return { route: "switch_meta", q: "" }
   if (u.pathname === "/switch/login") return { route: "switch_login", q: "" }
   if (u.pathname === "/switch/answer") return { route: "switch_answer", q: "" }
+  if (u.pathname === "/switch/state") return { route: "switch_state", q: "" }
+  if (u.pathname === "/switch/reset") return { route: "switch_reset", q: "" }
   const qp = u.searchParams.get("q")
   if (qp !== null) return { route: "ask", q: qp.trim() }
   if (u.pathname.startsWith("/q=")) {
@@ -583,8 +1106,6 @@ async function sazumi_handle_http(req, res) {
       mem_mb: Math.round(process.memoryUsage().rss / 1048576),
       ready: sazumi_ctx.ready,
       uid_loaded: Boolean(sazumi_ctx.uid),
-      arkose_public_key: sazumi_arkose_key,
-      arkose_api_host: sazumi_arkose_host,
       authed: sazumi_is_gate_authed(req)
     })
   }
@@ -602,52 +1123,34 @@ async function sazumi_handle_http(req, res) {
   if (route === "switch_login" && req.method === "POST") {
     if (!sazumi_is_gate_authed(req)) return sazumi_send_json(res, 401, { state: "error", detail: "Akses ditolak." })
     const body = await sazumi_read_json(req)
-    const br = await fetch("http://127.0.0.1:" + sazumi_bridge_port + "/login", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        identifier: String(body.identifier || ""),
-        arkose_token: String(body.arkose_token || ""),
-        captcha_provider: Number(body.captcha_provider || 0),
-        captcha_token: String(body.captcha_token || "")
-      })
-    })
-    const data = await br.json().catch(() => ({ state: "error", detail: "bridge error" }))
-    if (data.state === "ok") await sazumi_reload_after_switch(data.uid)
-    return sazumi_send_json(res, br.status, {
-      state: data.state || "error",
-      login_session_id: data.login_session_id || "",
-      challenge: data.challenge || "",
-      challenge_meta: data.challenge_meta || {},
-      status_code: data.status_code,
-      grpc_status: data.grpc_status,
-      detail: data.detail || ""
-    })
+    const identifier = String(body.identifier || "").trim()
+    const password = String(body.password || "")
+    if (!identifier) return sazumi_send_json(res, 400, { state: "error", detail: "Username kosong." })
+    if (sazumi_switch.running) return sazumi_send_json(res, 200, sazumi_switch_view())
+    sazumi_switch_start(identifier, password).catch(() => {})
+    return sazumi_send_json(res, 200, { state: "pending", detail: "Membuka halaman login Snapchat di browser engine...", input: false })
   }
   if (route === "switch_answer" && req.method === "POST") {
     if (!sazumi_is_gate_authed(req)) return sazumi_send_json(res, 401, { state: "error", detail: "Akses ditolak." })
     const body = await sazumi_read_json(req)
-    const br = await fetch("http://127.0.0.1:" + sazumi_bridge_port + "/login_answer", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        login_session_id: String(body.login_session_id || ""),
-        field: String(body.field || ""),
-        value: String(body.value || ""),
-        channel: Number(body.channel || 1)
-      })
-    })
-    const data = await br.json().catch(() => ({ state: "error", detail: "bridge error" }))
-    if (data.state === "ok") await sazumi_reload_after_switch(data.uid)
-    return sazumi_send_json(res, br.status, {
-      state: data.state || "error",
-      login_session_id: data.login_session_id || "",
-      challenge: data.challenge || "",
-      challenge_meta: data.challenge_meta || {},
-      status_code: data.status_code,
-      grpc_status: data.grpc_status,
-      detail: data.detail || ""
-    })
+    const field = String(body.field || "").trim().toLowerCase()
+    const value = String(body.value || "")
+    if (!value) return sazumi_send_json(res, 400, { state: field || "error", detail: "Isian kosong." })
+    if (sazumi_switch.running) return sazumi_send_json(res, 200, sazumi_switch_view())
+    sazumi_switch_answer(field, value).catch(() => {})
+    return sazumi_send_json(res, 200, { state: "pending", detail: "Mengirim ke browser engine...", input: false })
+  }
+  if (route === "switch_state" && req.method === "GET") {
+    if (!sazumi_is_gate_authed(req)) return sazumi_send_json(res, 401, { state: "error", detail: "Akses ditolak." })
+    return sazumi_send_json(res, 200, sazumi_switch_view())
+  }
+  if (route === "switch_reset" && req.method === "POST") {
+    if (!sazumi_is_gate_authed(req)) return sazumi_send_json(res, 401, { state: "error", detail: "Akses ditolak." })
+    if (!sazumi_switch.running) {
+      try { await sazumi_cdp_connect(); await sazumi_switch_dispose() } catch {}
+      sazumi_switch_set("idle", "")
+    }
+    return sazumi_send_json(res, 200, sazumi_switch_view())
   }
   if (route === "ask") {
     if (!q) return sazumi_send_json(res, 400, { status: false, error: "empty query" })

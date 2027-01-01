@@ -1,7 +1,6 @@
 *
 !node_server.js
 !sazumi_cffi_bridge.py
-!sazumi_export_session.py
 !requirements.txt
 !package.json
 !.env

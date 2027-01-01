@@ -12,7 +12,7 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip3 install --no-cache-dir --break-system-packages -r requirements.txt
 
-COPY package.json node_server.js sazumi_cffi_bridge.py sazumi_export_session.py ./
+COPY package.json node_server.js sazumi_cffi_bridge.py ./
 COPY .env ./.env
 
 ENV NODE_ENV=production \
