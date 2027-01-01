@@ -668,62 +668,162 @@ function sazumi_error_text(info) {
   const hit = pool.find((t) => /incorrect|wrong password|not find|couldn't find|cannot find|no account|does not exist|invalid|too many|try again later|locked|disabled|salah|tidak ditemukan|coba lagi/i.test(t) && t.length < 220)
   return hit ? hit.trim() : ""
 }
+function sazumi_switch_debug(line) {
+  try { fs.appendFileSync("/tmp/switch_debug.log", new Date().toISOString() + " " + line + "\n") } catch {}
+}
+
+function sazumi_rand(min, max) {
+  return Math.round(min + Math.random() * (max - min))
+}
+
+async function sazumi_input_prepare() {
+  try { await sazumi_cdp_call("Page.bringToFront", {}, sazumi_switch.sessionId) } catch {}
+  try { await sazumi_cdp_call("Emulation.setFocusEmulationEnabled", { enabled: true }, sazumi_switch.sessionId) } catch {}
+}
+
+async function sazumi_locate(kind, selector) {
+  const expr = "(" + sazumi_locate_source.toString() + ")(" + JSON.stringify(kind) + ", " + JSON.stringify(selector || "input") + ")"
+  const v = await sazumi_page_eval(expr)
+  return Array.isArray(v) && v.length ? v : null
+}
+
+function sazumi_locate_source(kind, selector) {
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+  let els = []
+  if (kind === "selector") {
+    const el = [...document.querySelectorAll(selector)].find(vis)
+    if (el) els = [el]
+  } else if (kind === "code") {
+    const all = [...document.querySelectorAll("input,textarea")].filter(vis).filter((e) => e.type !== "password" && e.type !== "hidden" && e.id !== "username" && e.name !== "accountIdentifier")
+    const boxes = all.filter((e) => e.maxLength === 1)
+    if (boxes.length > 1) els = boxes
+    else {
+      const el = all.find((e) => /one-time-code/.test(e.autocomplete || "") || /code|otp|verif|token|pin|captcha/i.test((e.name || "") + (e.id || "") + (e.placeholder || ""))) || all[0]
+      if (el) els = [el]
+    }
+  } else if (kind === "submit") {
+    const btns = [...document.querySelectorAll("button")].filter(vis).filter((b) => !b.disabled)
+    const b = btns.find((x) => x.type === "submit") || btns.find((x) => /next|log in|login|verify|submit|continue|confirm|lanjut|masuk|verifikasi/i.test(x.innerText || ""))
+    if (b) els = [b]
+  }
+  if (!els.length) return null
+  els[0].scrollIntoView({ block: "center", inline: "center" })
+  return els.map((el) => {
+    const r = el.getBoundingClientRect()
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, max: el.maxLength || -1 }
+  })
+}
+
+async function sazumi_read_values(kind, selector) {
+  const expr = "(" + sazumi_read_source.toString() + ")(" + JSON.stringify(kind) + ", " + JSON.stringify(selector || "input") + ")"
+  const v = await sazumi_page_eval(expr)
+  return Array.isArray(v) ? v : null
+}
+
+function sazumi_read_source(kind, selector) {
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+  if (kind === "selector") {
+    const el = [...document.querySelectorAll(selector)].find(vis)
+    return el ? [String(el.value || "")] : null
+  }
+  const all = [...document.querySelectorAll("input,textarea")].filter(vis).filter((e) => e.type !== "password" && e.type !== "hidden" && e.id !== "username" && e.name !== "accountIdentifier")
+  const boxes = all.filter((e) => e.maxLength === 1)
+  if (boxes.length > 1) return boxes.map((e) => String(e.value || ""))
+  const el = all.find((e) => /one-time-code/.test(e.autocomplete || "") || /code|otp|verif|token|pin|captcha/i.test((e.name || "") + (e.id || "") + (e.placeholder || ""))) || all[0]
+  return el ? [String(el.value || "")] : null
+}
+
+async function sazumi_mouse_click(x, y) {
+  const sid = sazumi_switch.sessionId
+  await sazumi_cdp_call("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, sid)
+  await sazumi_sleep(sazumi_rand(40, 120))
+  await sazumi_cdp_call("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 }, sid)
+  await sazumi_sleep(sazumi_rand(50, 110))
+  await sazumi_cdp_call("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 }, sid)
+}
+
+async function sazumi_press_key(key, code, vk, modifiers, text) {
+  const sid = sazumi_switch.sessionId
+  const base = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: modifiers || 0 }
+  await sazumi_cdp_call("Input.dispatchKeyEvent", { ...base, type: text ? "keyDown" : "rawKeyDown", ...(text ? { text, unmodifiedText: text } : {}) }, sid)
+  await sazumi_sleep(sazumi_rand(30, 80))
+  await sazumi_cdp_call("Input.dispatchKeyEvent", { ...base, type: "keyUp" }, sid)
+}
+
+async function sazumi_clear_focused() {
+  await sazumi_press_key("a", "KeyA", 65, 2)
+  await sazumi_sleep(sazumi_rand(60, 140))
+  await sazumi_press_key("Backspace", "Backspace", 8, 0)
+}
+
+async function sazumi_type_text(text) {
+  const sid = sazumi_switch.sessionId
+  for (const ch of Array.from(String(text))) {
+    if (ch === "\n" || ch === "\r") continue
+    await sazumi_cdp_call("Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch, unmodifiedText: ch }, sid)
+    await sazumi_cdp_call("Input.dispatchKeyEvent", { type: "keyUp", key: ch }, sid)
+    await sazumi_sleep(sazumi_rand(60, 160))
+  }
+}
+
+function sazumi_values_match(kind, values, value) {
+  if (!values) return false
+  if (kind === "code" && values.length > 1) return values.join("") === String(value)
+  return values.length === 1 && values[0] === String(value)
+}
+
+async function sazumi_human_fill(kind, selector, value, label) {
+  await sazumi_input_prepare()
+  let verified = false
+  for (let attempt = 1; attempt <= 2 && !verified; attempt++) {
+    const spots = await sazumi_locate(kind, selector)
+    if (!spots) {
+      sazumi_switch_debug("fill " + label + " attempt=" + attempt + " element=missing")
+      return false
+    }
+    const chars = Array.from(String(value))
+    if (kind === "code" && spots.length > 1) {
+      for (let i = 0; i < spots.length; i++) {
+        await sazumi_mouse_click(spots[i].x, spots[i].y)
+        await sazumi_sleep(sazumi_rand(150, 350))
+        await sazumi_clear_focused()
+        if (i === 0) await sazumi_sleep(sazumi_rand(400, 900))
+        if (i < chars.length) await sazumi_type_text(chars[i])
+      }
+    } else {
+      await sazumi_mouse_click(spots[0].x, spots[0].y)
+      await sazumi_sleep(sazumi_rand(400, 900))
+      await sazumi_clear_focused()
+      await sazumi_sleep(sazumi_rand(80, 200))
+      await sazumi_type_text(value)
+    }
+    await sazumi_sleep(sazumi_rand(150, 300))
+    const values = await sazumi_read_values(kind, selector)
+    verified = sazumi_values_match(kind, values, value)
+    sazumi_switch_debug("fill " + label + " attempt=" + attempt + " method=mouse+dispatchKeyEvent verified=" + verified + " fields=" + (values ? values.length : 0) + " length=" + (values ? values.join("").length : 0) + " expected_length=" + chars.length)
+  }
+  return verified
+}
+
 async function sazumi_fill_selector(selector, value) {
-  const expr = `(() => {
-    const el = document.querySelector(${JSON.stringify(selector)})
-    if (!el) return false
-    el.focus()
-    const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
-    const set = Object.getOwnPropertyDescriptor(proto, "value").set
-    set.call(el, "")
-    el.dispatchEvent(new Event("input", { bubbles: true }))
-    set.call(el, ${JSON.stringify(value)})
-    el.dispatchEvent(new Event("input", { bubbles: true }))
-    el.dispatchEvent(new Event("change", { bubbles: true }))
-    return el.value === ${JSON.stringify(value)}
-  })()`
-  return Boolean(await sazumi_page_eval(expr))
+  return sazumi_human_fill("selector", selector, value, selector.split(",")[0].replace(/[^a-z]/gi, "") || "field")
 }
 
 async function sazumi_fill_code(value) {
-  const expr = `(() => {
-    const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
-    const all = [...document.querySelectorAll("input,textarea")].filter(vis).filter((e) => e.type !== "password" && e.type !== "hidden" && e.id !== "username" && e.name !== "accountIdentifier")
-    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set
-    const val = ${JSON.stringify(value)}
-    const boxes = all.filter((e) => e.maxLength === 1)
-    if (boxes.length > 1 && boxes.length >= val.length) {
-      boxes.forEach((el, i) => {
-        el.focus()
-        set.call(el, val[i] || "")
-        el.dispatchEvent(new Event("input", { bubbles: true }))
-        el.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: val[i] || "" }))
-        el.dispatchEvent(new Event("change", { bubbles: true }))
-      })
-      return true
-    }
-    const el = all.find((e) => /one-time-code/.test(e.autocomplete || "") || /code|otp|verif|token|pin|captcha/i.test((e.name || "") + (e.id || "") + (e.placeholder || ""))) || all[0]
-    if (!el) return false
-    el.focus()
-    set.call(el, val)
-    el.dispatchEvent(new Event("input", { bubbles: true }))
-    el.dispatchEvent(new Event("change", { bubbles: true }))
-    return true
-  })()`
-  return Boolean(await sazumi_page_eval(expr))
+  return sazumi_human_fill("code", "", value, "code")
 }
 
 async function sazumi_click_submit() {
-  const expr = `(() => {
-    const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
-    const btns = [...document.querySelectorAll("button")].filter(vis)
-    const b = btns.find((x) => x.type === "submit") || btns.find((x) => /next|log in|login|verify|submit|continue|confirm|lanjut|masuk|verifikasi/i.test(x.innerText || ""))
-    if (b) { b.click(); return true }
-    const f = document.querySelector("form")
-    if (f) { f.requestSubmit ? f.requestSubmit() : f.submit(); return true }
-    return false
-  })()`
-  return Boolean(await sazumi_page_eval(expr))
+  await sazumi_sleep(sazumi_rand(500, 1200))
+  const spots = await sazumi_locate("submit", "")
+  if (spots) {
+    await sazumi_mouse_click(spots[0].x, spots[0].y)
+    sazumi_switch_debug("submit method=mouse x=" + Math.round(spots[0].x) + " y=" + Math.round(spots[0].y))
+    return true
+  }
+  await sazumi_press_key("Enter", "Enter", 13, 0, "\r")
+  sazumi_switch_debug("submit method=enter")
+  return true
 }
 
 async function sazumi_wait_change(prevKey, timeoutMs) {
@@ -939,6 +1039,7 @@ async function sazumi_switch_finish() {
 async function sazumi_switch_advance(result) {
   const c = result.c
   const info = result.info
+  try { fs.appendFileSync("/tmp/switch_debug.log", new Date().toISOString()+" state="+c.state+" err="+(c.error||"")+" url="+(info.url||"")+" inputs="+JSON.stringify((info.inputs||[]).map(x=>x.id||x.name||x.type))+" text="+JSON.stringify(String(info.text||"").replace(/\s+/g," ").slice(0,500))+"\n") } catch {}
   if (c.state === "logged_in") {
     await sazumi_switch_finish()
     return
