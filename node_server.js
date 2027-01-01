@@ -726,11 +726,15 @@ function sazumi_classify(info) {
   const frames = info.frames || []
   const bigCaptcha = frames.find((f) => /arkoselabs|funcaptcha|recaptcha\/(api2|enterprise)\/bframe|hcaptcha.*frame=challenge|captcha/i.test(f.src) && f.w >= 250 && f.h >= 250)
   const anyCaptcha = frames.find((f) => /arkoselabs|funcaptcha|recaptcha|hcaptcha|captcha/i.test(f.src))
-  if (bigCaptcha || (anyCaptcha && /verify|challenge|robot|captcha|puzzle/i.test(low) && !inputs.some((i) => i.type === "password"))) {
+  if (/\/v2\/tiv\b/i.test(url) || /Confirm It'?s You/i.test(text)) {
+    const email = (text.match(/Email\s+(\S+@\S+)/i) || [])[1] || ""
+    return { state: "confirm", input: false, email }
+  }
+  if (/\/v2\/captcha\b/i.test(url) || /Verifying Your Request/i.test(text) || bigCaptcha || (anyCaptcha && /verify|challenge|robot|captcha|puzzle/i.test(low) && !inputs.some((i) => i.type === "password"))) {
     return { state: "captcha", input: false }
   }
   const codeInputs = inputs.filter((i) => i.type !== "password" && i.type !== "hidden" && i.id !== "username" && i.name !== "accountIdentifier" && (/one-time-code/.test(i.ac) || /code|otp|verif|token|pin/i.test(i.name + " " + i.id + " " + i.ph) || i.type === "tel" || i.type === "number" || (i.max > 0 && i.max <= 8)))
-  const codeUrl = /otp|verif|two|2fa|tfa|confirm|challenge|code/i.test(url)
+  const codeUrl = /otp|verif|two|2fa|tfa|challenge|code/i.test(url)
   const codeText = /verification code|enter the code|enter code|kode verifikasi|6-digit|six-digit|authentication code|authenticator|one-time|we sent|kami mengirim|masukkan kode/i.test(low)
   if (codeInputs.length && (codeUrl || codeText || /one-time-code/.test(codeInputs[0].ac))) {
     let kind = "otp"
@@ -961,7 +965,7 @@ async function waitStepChange(prevKey, timeoutMs) {
     if (key !== prevKey) {
       if (last === key) stable++
       else { last = key; stable = 1 }
-      if (stable >= 2 || c.state === "logged_in" || c.state === "captcha") return { info, c }
+      if (stable >= 2 || c.state === "logged_in" || c.state === "captcha" || c.state === "confirm") return { info, c }
     } else if (c.state === "password" && c.error) {
       return { info, c }
     }
@@ -1208,7 +1212,8 @@ async function sazumi_switch_finish() {
   sazumi_schedule_restart()
 }
 
-async function waitCaptcha(timeoutMs) {
+async function waitLeave(states, timeoutMs) {
+  const leave = new Set(Array.isArray(states) ? states : [states])
   const end = Date.now() + timeoutMs
   let last = ""
   while (Date.now() < end && sazumi_switch.sessionId) {
@@ -1216,11 +1221,19 @@ async function waitCaptcha(timeoutMs) {
     let info
     try { info = await sazumi_page_inspect() } catch { continue }
     const c = sazumi_classify(info)
-    if (c.state === "captcha") { last = ""; continue }
+    if (leave.has(c.state)) { last = ""; continue }
     if (c.state === "logged_in" || last === c.state) return { info, c }
     last = c.state
   }
   return null
+}
+
+async function waitCaptcha(timeoutMs) {
+  return waitLeave("captcha", timeoutMs)
+}
+
+async function waitConfirm(timeoutMs) {
+  return waitLeave("confirm", timeoutMs)
 }
 
 async function sazumi_switch_advance(result) {
@@ -1274,6 +1287,14 @@ async function sazumi_switch_advance(result) {
     const next = await waitCaptcha(300000)
     if (next) await sazumi_switch_advance(next)
     else if (sazumi_switch.sessionId) sazumi_switch_set("error", "Captcha tidak diselesaikan dalam 5 menit. Ulangi login dari awal.")
+    return
+  }
+  if (c.state === "confirm") {
+    const mail = c.email ? " ke " + c.email : ""
+    sazumi_switch_set("confirm", "Snapchat meminta konfirmasi identitas (Confirm It's You). Buka email" + mail + " lalu ketuk tautan konfirmasi, atau konfirmasi di aplikasi Snapchat di HP. Setelah dikonfirmasi, login lanjut otomatis. Jangan tutup halaman ini.", false)
+    const next = await waitConfirm(480000)
+    if (next) await sazumi_switch_advance(next)
+    else if (sazumi_switch.sessionId) sazumi_switch_set("error", "Konfirmasi identitas belum selesai dalam 8 menit. Ulangi login dari awal.")
     return
   }
   if (c.state === "username") {
