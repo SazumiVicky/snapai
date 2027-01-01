@@ -423,6 +423,53 @@ async function sazumi_send_text(convVersion, text) {
   return sazumi_rpc("CreateContentMessage", req)
 }
 
+
+async function drain() {
+  const d = await sazumi_delta_sync(0n)
+  if (d.version > sazumi_ctx.convVersion) sazumi_ctx.convVersion = d.version
+  for (const m of d.messages) if (m.mid > sazumi_ctx.lastMid) sazumi_ctx.lastMid = m.mid
+  sazumi_ctx.prior = d.messages.filter(m => m.sender === sazumi_myai_uid && m.text).map(m => m.text).join("\n")
+}
+
+async function collectReply(baseMid, expected) {
+  let pollVer = sazumi_ctx.convVersion
+  const seen = []
+  let lastAt = 0
+  let lastCount = 0
+  for (let i = 0; i < 80; i++) {
+    await new Promise(r => setTimeout(r, 250))
+    const d = await sazumi_delta_sync(pollVer)
+    if (d.version > pollVer) pollVer = d.version
+    for (const m of d.messages) {
+      if (m.mid > sazumi_ctx.lastMid) sazumi_ctx.lastMid = m.mid
+      if (m.mid > baseMid && !seen.some(item => item.mid === m.mid)) seen.push(m)
+    }
+    const ours = seen.filter(m => m.sender !== sazumi_myai_uid)
+    if (ours.length < expected) continue
+    const sentMid = Math.max(...ours.map(m => m.mid))
+    let replies = seen.filter(m => m.sender === sazumi_myai_uid && m.text && m.mid > sentMid).sort((a, b) => a.mid - b.mid)
+    if (replies.length > 1) {
+      const prior = (sazumi_ctx.prior || "").toLowerCase()
+      const question = seen.filter(m => m.sender !== sazumi_myai_uid && m.text).map(m => m.text).join(" ").toLowerCase()
+      const stale = reply => (reply.text.toLowerCase().match(/\p{L}{4,}/gu) ?? []).some(word => prior.includes(word) && !question.includes(word) && replies.some(other => other !== reply && !other.text.toLowerCase().includes(word)))
+      const kept = replies.filter(reply => !stale(reply))
+      if (kept.length) replies = kept
+    }
+    const indonesian = replies.filter(reply => !/[ăâêôơưđĂÂÊÔƠƯĐ]/.test(reply.text))
+    if (indonesian.length) replies = indonesian
+    if (replies.length !== lastCount) {
+      lastCount = replies.length
+      lastAt = Date.now()
+    }
+    if (replies.length && Date.now() - lastAt > 2500) {
+      sazumi_ctx.convVersion = pollVer
+      return replies.at(-1).text
+    }
+  }
+  sazumi_ctx.convVersion = pollVer
+  throw new Error("reply timeout")
+}
+
 async function sazumi_ask_inner(q) {
   if (!sazumi_ctx.ready || Date.now() - sazumi_ctx.refreshedAt > sazumi_refresh_ms) {
     await sazumi_refresh_token()
@@ -432,6 +479,7 @@ async function sazumi_ask_inner(q) {
     sazumi_ctx.convVersion = init.version
     sazumi_ctx.lastMid = init.messages.reduce((a, m) => Math.max(a, m.mid), 0)
   }
+  await drain()
   const baseMid = sazumi_ctx.lastMid
   let sendRes = await sazumi_send_text(sazumi_ctx.convVersion, q)
   if (sendRes.http !== 200 || sendRes.status !== 0) {
@@ -443,32 +491,31 @@ async function sazumi_ask_inner(q) {
       throw new Error("send failed " + sendRes.http + "/" + sendRes.status + " " + sendRes.err)
     }
   }
-  let pollVer = sazumi_ctx.convVersion
-  for (let i = 0; i < 60; i++) {
-    await new Promise((r) => setTimeout(r, 150))
-    const d = await sazumi_delta_sync(pollVer)
-    if (d.version > pollVer) pollVer = d.version
-    for (const m of d.messages) {
-      if (m.mid > sazumi_ctx.lastMid) sazumi_ctx.lastMid = m.mid
-    }
-    const aiMsg = d.messages.find((m) => m.mid > baseMid && m.sender === sazumi_myai_uid && m.text)
-    if (aiMsg) {
-      sazumi_ctx.convVersion = pollVer
-      return aiMsg.text
-    }
-  }
-  sazumi_ctx.convVersion = pollVer
-  throw new Error("reply timeout")
+  return collectReply(baseMid, 1)
+}
+
+function withLanguage(q) {
+  const note = "Jawab dalam bahasa Indonesia, termasuk jika isi gambar atau pesan berbahasa lain."
+  return q ? `${q}\n${note}` : note
+}
+
+const vietnamese = /[ăâêôơưđĂÂÊÔƠƯĐ]|\b(chào|bạn|hình ảnh|không|được|của)\b/i
+
+async function indonesian(reply) {
+  const foreign = vietnamese.test(reply) || /\b(the|and|you|your|that|this|with|for)\b/i.test(reply)
+  if (!foreign || /^\s*[\[{]/.test(reply)) return reply
+  const translated = await sazumi_ask_inner(`Terjemahkan ke bahasa Indonesia. Balas hanya hasil terjemahannya, tanpa penjelasan lain.\n\n${reply}`)
+  return translated || reply
 }
 
 function sazumi_enqueue_media(q, media) {
-  const job = sazumi_ctx.queue.then(() => mediaAsk(q, media))
+  const job = sazumi_ctx.queue.then(async () => indonesian(await mediaAsk(withLanguage(q), media)))
   sazumi_ctx.queue = job.catch(() => {})
   return job
 }
 
 function sazumi_enqueue_ask(q) {
-  const job = sazumi_ctx.queue.then(() => sazumi_ask_inner(q))
+  const job = sazumi_ctx.queue.then(async () => indonesian(await sazumi_ask_inner(withLanguage(q))))
   sazumi_ctx.queue = job.catch(() => {})
   return job
 }
@@ -1513,6 +1560,7 @@ async function mediaAsk(q, media) {
     sazumi_ctx.lastMid = init.messages.reduce((a, m) => Math.max(a, m.mid), 0)
   }
   const uploaded = await uploadMedia(media)
+  await drain()
   const baseMid = sazumi_ctx.lastMid
   let sent = await sendEnvelope(mediaEnvelope(uploaded, media))
   if (sent.http !== 200 || sent.status !== 0) {
@@ -1526,25 +1574,7 @@ async function mediaAsk(q, media) {
     const text = await sazumi_send_text(sazumi_ctx.convVersion, q)
     if (text.http !== 200 || text.status !== 0) throw new Error("kirim teks gagal " + text.http + "/" + text.status)
   }
-  let pollVer = sazumi_ctx.convVersion
-  const replies = []
-  let lastAt = 0
-  for (let i = 0; i < 80; i++) {
-    await new Promise(r => setTimeout(r, 250))
-    const d = await sazumi_delta_sync(pollVer)
-    if (d.version > pollVer) pollVer = d.version
-    for (const m of d.messages) {
-      if (m.mid > sazumi_ctx.lastMid) sazumi_ctx.lastMid = m.mid
-      if (m.mid > baseMid && m.sender === sazumi_myai_uid && m.text && !replies.includes(m.text)) {
-        replies.push(m.text)
-        lastAt = Date.now()
-      }
-    }
-    if (replies.length && Date.now() - lastAt > 2500) break
-  }
-  sazumi_ctx.convVersion = pollVer
-  if (!replies.length) throw new Error("reply timeout")
-  return replies.join("\n")
+  return collectReply(baseMid, q ? 2 : 1)
 }
 
 function readBody(req, limit) {
