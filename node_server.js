@@ -461,6 +461,12 @@ async function sazumi_ask_inner(q) {
   throw new Error("reply timeout")
 }
 
+function sazumi_enqueue_media(q, media) {
+  const job = sazumi_ctx.queue.then(() => mediaAsk(q, media))
+  sazumi_ctx.queue = job.catch(() => {})
+  return job
+}
+
 function sazumi_enqueue_ask(q) {
   const job = sazumi_ctx.queue.then(() => sazumi_ask_inner(q))
   sazumi_ctx.queue = job.catch(() => {})
@@ -1393,8 +1399,204 @@ function sazumi_send_html(res, code, html) {
   res.end(html)
 }
 
+
+function mediaRpc(payload, retried = false) {
+  return fetch("http://127.0.0.1:" + sazumi_bridge_port + "/grpc", {
+    method: "POST",
+    headers: {
+      "x-sazumi-target": "https://web.snapchat.com/snapchat.content.v2.MediaDeliveryService/getUploadLocations",
+      "content-type": "application/grpc-web+proto",
+      "x-grpc-web": "1"
+    },
+    body: sazumi_frame_grpc(payload)
+  }).then(async res => {
+    const parsed = sazumi_parse_grpc(new Uint8Array(await res.arrayBuffer()), res.headers)
+    if (!retried && (res.status === 401 || res.status === 403 || parsed.status === 16)) {
+      await sazumi_refresh_token()
+      return mediaRpc(payload, true)
+    }
+    return { http: res.status, ...parsed }
+  })
+}
+
+function mediaField(buf, num) {
+  return sazumi_pb_decode(buf).find(f => f.num === num && f.wt === 2)?.bytes
+}
+
+async function uploadMedia(data) {
+  const req = sazumi_concat([sazumi_pb_varint(2, 1), sazumi_pb_varint(4, 1), sazumi_pb_bytes(7, new Uint8Array([0])), sazumi_pb_varint(16, 1)])
+  const r = await mediaRpc(req)
+  if (r.http !== 200 || r.status !== 0 || !r.msg) throw new Error("getUploadLocations " + r.http + "/" + r.status + " " + r.err)
+  const location = mediaField(r.msg, 1)
+  const url = new TextDecoder().decode(mediaField(location, 1))
+  const id = new TextEncoder().encode(new URL(url).pathname.split("/").pop())
+  const inner = sazumi_concat([sazumi_pb_bytes(2, id), Buffer.from([0x32, 0x01, 0x04, 0x50, 0x04, 0x60, 0x01])])
+  const mid = sazumi_concat([sazumi_pb_bytes(3, sazumi_pb_bytes(2, inner)), Buffer.from([0x40, 0x02])])
+  const reference = sazumi_pb_bytes(1, mid)
+  const iv = crypto.randomBytes(16)
+  const key = crypto.randomBytes(32)
+  const cipher = crypto.createCipheriv("aes-256-cbc", key, iv)
+  const encrypted = Buffer.concat([cipher.update(data), cipher.final()])
+  const put = await fetch(url, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: encrypted })
+  if (!put.ok) throw new Error("upload media gagal " + put.status)
+  return { reference, key, iv }
+}
+
+function imageSize(data) {
+  if (data[0] === 0x89 && data[1] === 0x50) return { width: data.readUInt32BE(16), height: data.readUInt32BE(20) }
+  if (data[0] === 0xff && data[1] === 0xd8) {
+    let i = 2
+    while (i + 9 < data.length) {
+      if (data[i] !== 0xff) { i++; continue }
+      const marker = data[i + 1]
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { height: data.readUInt16BE(i + 5), width: data.readUInt16BE(i + 7) }
+      i += 2 + data.readUInt16BE(i + 2)
+    }
+  }
+  return { width: 0, height: 0 }
+}
+
+function mediaEnvelope({ reference, key, iv }, data) {
+  const { width, height } = imageSize(data)
+  const b64 = buf => new TextEncoder().encode(buf.toString("base64"))
+  const info = sazumi_concat([
+    sazumi_pb_bytes(5, sazumi_concat([sazumi_pb_varint(1, width), sazumi_pb_varint(2, height)])),
+    sazumi_pb_bytes(18, new Uint8Array(0)),
+    sazumi_pb_bytes(4, sazumi_concat([sazumi_pb_bytes(1, b64(key)), sazumi_pb_bytes(2, b64(iv))])),
+    sazumi_pb_bytes(19, sazumi_concat([sazumi_pb_bytes(1, key), sazumi_pb_bytes(2, iv)])),
+    sazumi_pb_varint(20, 3),
+    sazumi_pb_varint(22, 1)
+  ])
+  const detail = sazumi_concat([
+    sazumi_pb_varint(8, 2),
+    sazumi_pb_bytes(4, sazumi_concat([sazumi_pb_varint(6, 1), sazumi_pb_bytes(10, new TextEncoder().encode("2")), sazumi_pb_varint(8, 2)])),
+    sazumi_pb_bytes(5, sazumi_concat([
+      sazumi_pb_bytes(1, sazumi_pb_bytes(1, info)),
+      sazumi_pb_bytes(2, sazumi_concat([sazumi_pb_bytes(7, new Uint8Array(0)), sazumi_pb_bytes(9, new Uint8Array(0))]))
+    ]))
+  ])
+  const snap = sazumi_concat([
+    sazumi_pb_bytes(3, detail),
+    sazumi_pb_bytes(13, new Uint8Array(0)),
+    sazumi_pb_bytes(17, sazumi_pb_varint(4, Date.now())),
+    sazumi_pb_bytes(22, sazumi_pb_varint(1, 7))
+  ])
+  return sazumi_concat([
+    sazumi_pb_varint(2, 2),
+    sazumi_pb_bytes(3, sazumi_pb_bytes(1, new Uint8Array(0))),
+    sazumi_pb_bytes(4, sazumi_pb_bytes(3, snap)),
+    sazumi_pb_bytes(5, reference),
+    sazumi_pb_bytes(6, new Uint8Array(0)),
+    sazumi_pb_varint(7, 2)
+  ])
+}
+
+async function sendEnvelope(envelope) {
+  const rand64 = new DataView(crypto.randomBytes(8).buffer).getBigUint64(0) & ((1n << 62n) - 1n)
+  const attempt = new Uint8Array(crypto.randomBytes(16))
+  const convDest = sazumi_concat([sazumi_pb_uuid(1, sazumi_ctx.convBytes), sazumi_pb_varint(2, sazumi_ctx.convVersion)])
+  const req = sazumi_concat([
+    sazumi_pb_uuid(1, sazumi_ctx.uidBytes),
+    sazumi_pb_varint(2, rand64),
+    sazumi_pb_bytes(3, sazumi_pb_bytes(1, convDest)),
+    sazumi_pb_bytes(4, envelope),
+    sazumi_pb_bytes(8, sazumi_pb_uuid(1, attempt))
+  ])
+  return sazumi_rpc("CreateContentMessage", req)
+}
+
+async function mediaAsk(q, media) {
+  if (!sazumi_ctx.ready || Date.now() - sazumi_ctx.refreshedAt > sazumi_refresh_ms) await sazumi_refresh_token()
+  if (sazumi_ctx.convVersion === 0n) {
+    const init = await sazumi_delta_sync(0n)
+    sazumi_ctx.convVersion = init.version
+    sazumi_ctx.lastMid = init.messages.reduce((a, m) => Math.max(a, m.mid), 0)
+  }
+  const uploaded = await uploadMedia(media)
+  const baseMid = sazumi_ctx.lastMid
+  let sent = await sendEnvelope(mediaEnvelope(uploaded, media))
+  if (sent.http !== 200 || sent.status !== 0) {
+    const init = await sazumi_delta_sync(0n)
+    sazumi_ctx.convVersion = init.version
+    sazumi_ctx.lastMid = init.messages.reduce((a, m) => Math.max(a, m.mid), 0)
+    sent = await sendEnvelope(mediaEnvelope(uploaded, media))
+    if (sent.http !== 200 || sent.status !== 0) throw new Error("kirim media gagal " + sent.http + "/" + sent.status + " " + sent.err)
+  }
+  if (q) {
+    const text = await sazumi_send_text(sazumi_ctx.convVersion, q)
+    if (text.http !== 200 || text.status !== 0) throw new Error("kirim teks gagal " + text.http + "/" + text.status)
+  }
+  let pollVer = sazumi_ctx.convVersion
+  const replies = []
+  let lastAt = 0
+  for (let i = 0; i < 80; i++) {
+    await new Promise(r => setTimeout(r, 250))
+    const d = await sazumi_delta_sync(pollVer)
+    if (d.version > pollVer) pollVer = d.version
+    for (const m of d.messages) {
+      if (m.mid > sazumi_ctx.lastMid) sazumi_ctx.lastMid = m.mid
+      if (m.mid > baseMid && m.sender === sazumi_myai_uid && m.text && !replies.includes(m.text)) {
+        replies.push(m.text)
+        lastAt = Date.now()
+      }
+    }
+    if (replies.length && Date.now() - lastAt > 2500) break
+  }
+  sazumi_ctx.convVersion = pollVer
+  if (!replies.length) throw new Error("reply timeout")
+  return replies.join("\n")
+}
+
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let total = 0
+    req.on("data", c => {
+      total += c.length
+      if (total > limit) {
+        reject(Object.assign(new Error("payload too large"), { status: 413 }))
+        req.destroy()
+        return
+      }
+      chunks.push(c)
+    })
+    req.on("end", () => resolve(Buffer.concat(chunks)))
+    req.on("error", reject)
+  })
+}
+
+async function readMediaBody(req) {
+  const raw = await readBody(req, 25 * 1024 * 1024)
+  const type = String(req.headers["content-type"] || "")
+  if (type.startsWith("multipart/form-data")) {
+    const form = await new Response(raw, { headers: { "content-type": type } }).formData()
+    const file = form.get("media")
+    return { q: String(form.get("q") || "").trim(), media: file && typeof file !== "string" ? Buffer.from(await file.arrayBuffer()) : null, mime: file?.type || "" }
+  }
+  if (type.startsWith("text/plain")) return { q: raw.toString("utf8").trim(), media: null }
+  const body = JSON.parse(raw.toString("utf8") || "{}")
+  const media = typeof body.media === "string" && body.media ? body.media : null
+  if (media && /^https?:\/\//.test(media)) {
+    const res = await fetch(media)
+    if (!res.ok) throw new Error("unduh media gagal " + res.status)
+    return { q: String(body.q || "").trim(), media: Buffer.from(await res.arrayBuffer()), mime: body.mime || res.headers.get("content-type") || "" }
+  }
+  return { q: String(body.q || "").trim(), media: media ? Buffer.from(media.replace(/^data:[^,]*,/, ""), "base64") : null, mime: body.mime || "" }
+}
+
 async function sazumi_handle_http(req, res) {
-  const { route, q } = sazumi_parse_query(req.url || "/")
+  let { route, q } = sazumi_parse_query(req.url || "/")
+  let media = null
+  if (req.method === "POST" && (route === "unknown" || route === "ask") && !String(req.url || "").startsWith("/switch")) {
+    try {
+      const body = await readMediaBody(req)
+      q = body.q || q
+      media = body.media
+    } catch (e) {
+      return sazumi_send_json(res, e.status || 400, { status: false, error: String(e.message || e) })
+    }
+    route = "ask"
+  }
   if (route === "status") {
     return sazumi_send_json(res, 200, {
       status: sazumi_ctx.ready ? "ready" : "initializing",
@@ -1463,6 +1665,15 @@ async function sazumi_handle_http(req, res) {
       sazumi_switch_set("idle", "")
     }
     return sazumi_send_json(res, 200, sazumi_switch_view())
+  }
+  if (route === "ask" && media) {
+    const t0 = performance.now()
+    try {
+      const reply = await sazumi_enqueue_media(q, media)
+      return sazumi_send_json(res, 200, { status: true, q, reply, ms: Math.round(performance.now() - t0) })
+    } catch (e) {
+      return sazumi_send_json(res, 500, { status: false, q, error: String(e && e.message ? e.message : e) })
+    }
   }
   if (route === "ask") {
     if (!q) return sazumi_send_json(res, 400, { status: false, error: "empty query" })
