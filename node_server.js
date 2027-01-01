@@ -1106,41 +1106,7 @@ async function sazumi_switch_open() {
   throw new Error("kolom username tidak muncul di halaman login Snapchat")
 }
 
-async function sazumi_default_page_session() {
-  const targets = await (await fetch(sazumi_cdp_origin() + "/json")).json()
-  const page = targets.find((t) => t.type === "page" && /snapchat\.com/.test(t.url || "")) || targets.find((t) => t.type === "page")
-  if (!page) {
-    const tgt = await sazumi_cdp_call("Target.createTarget", { url: "about:blank" })
-    const att = await sazumi_cdp_call("Target.attachToTarget", { targetId: tgt.targetId, flatten: true })
-    return { sessionId: att.sessionId, targetId: tgt.targetId }
-  }
-  const att = await sazumi_cdp_call("Target.attachToTarget", { targetId: page.id, flatten: true })
-  return { sessionId: att.sessionId, targetId: page.id }
-}
 
-async function sazumi_sync_default_context(cookies) {
-  const def = await sazumi_cdp_call("Storage.getCookies", {})
-  const snapOld = (def.cookies || []).filter((c) => /snapchat\.com$/.test(String(c.domain).replace(/^\./, "")))
-  for (const c of snapOld) {
-    try { await sazumi_cdp_call("Network.deleteCookies", { name: c.name, domain: c.domain, path: c.path }) } catch {}
-  }
-  const mapped = cookies.filter((c) => /snapchat\.com/.test(c.domain)).map((c) => {
-    const host = String(c.domain).replace(/^\./, "")
-    const item = {
-      name: c.name,
-      value: c.value,
-      url: "https://" + host + (c.path || "/"),
-      path: c.path || "/",
-      secure: Boolean(c.secure),
-      httpOnly: Boolean(c.httpOnly)
-    }
-    if (!/^__Host-/.test(c.name)) item.domain = c.domain
-    if (c.sameSite) item.sameSite = c.sameSite
-    if (c.expires && c.expires > 0) item.expires = c.expires
-    return item
-  })
-  if (mapped.length) await sazumi_cdp_call("Storage.setCookies", { cookies: mapped })
-}
 
 async function sazumi_read_app_identity(sessionId) {
   const expr = `(async () => {
@@ -1175,8 +1141,7 @@ async function sazumi_read_app_identity(sessionId) {
   return last
 }
 
-function sazumi_write_env(updates) {
-  const envPath = path.join(sazumi_dir, ".env")
+function sazumi_write_env_file(envPath, updates) {
   const lines = fs.existsSync(envPath) ? fs.readFileSync(envPath, "utf8").split(/\r?\n/) : []
   const seen = new Set()
   const out = []
@@ -1198,7 +1163,21 @@ function sazumi_write_env(updates) {
   while (out.length && out[out.length - 1] === "") out.pop()
   fs.writeFileSync(envPath, out.join("\n") + "\n", { mode: 0o600 })
   try { fs.chmodSync(envPath, 0o600) } catch {}
+}
+
+function sazumi_write_env(updates) {
+  sazumi_write_env_file(path.join(sazumi_dir, ".env"), updates)
   for (const [k, v] of Object.entries(updates)) process.env[k] = String(v)
+}
+
+function sazumi_sync_botgua_env(updates) {
+  const envPath = "/workspace/botgua/.env"
+  if (!fs.existsSync(envPath)) return
+  const picked = {}
+  for (const key of ["SNAP_SESSION_B64", "SNAP_USER_ID", "SNAP_MYAI_CONV"]) {
+    if (updates[key]) picked[key] = updates[key]
+  }
+  if (Object.keys(picked).length) sazumi_write_env_file(envPath, picked)
 }
 
 function sazumi_schedule_restart() {
@@ -1217,21 +1196,76 @@ function sazumi_schedule_restart() {
   const child = spawn("bash", ["-c", script], { detached: true, stdio: "ignore" })
   child.unref()
 }
-async function sazumi_switch_finish() {
-  sazumi_switch_set("pending", "Login berhasil, mengambil sesi dari browser engine...")
+async function sazumi_read_page_token(sessionId) {
+  const expr = `(() => Promise.resolve((() => {
+    const a = window.webpackChunk_snapchat_web_calling_app
+    let r = null
+    a.push([[Symbol("s")], {}, (x) => { r = x }])
+    a.pop()
+    return Promise.resolve(r(85997).c()).then((tok) => String(tok || ""))
+  })()))()`
+  try {
+    const r = await sazumi_cdp_call("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true }, sessionId)
+    return String((r.result && r.result.value) || "")
+  } catch {
+    return ""
+  }
+}
+
+async function sazumi_close_snapchat_pages() {
+  try {
+    const targets = await (await fetch(sazumi_cdp_origin() + "/json")).json()
+    for (const t of targets) {
+      if (t.type === "page" && /snapchat\.com/.test(t.url || "")) {
+        try { await sazumi_cdp_call("Target.closeTarget", { targetId: t.id }) } catch {}
+      }
+    }
+  } catch {}
+}
+
+function sazumi_cookie_jar(cookies) {
+  const jar = {}
+  const rank = {}
+  for (const c of cookies) {
+    if (!/snapchat\.com/.test(c.domain) || !c.value) continue
+    const key = c.domain + "\n" + c.name
+    const score = (c.path || "/") === "/" ? 2 : 1
+    if (rank[key] && rank[key] > score) continue
+    jar[c.domain] = jar[c.domain] || {}
+    jar[c.domain][c.name] = c.value
+    rank[key] = score
+  }
+  return jar
+}
+
+async function sazumi_settle_cookies() {
   let info = await sazumi_page_inspect()
   if (!/^https:\/\/www\.snapchat\.com\/web/.test(info.url)) {
     await sazumi_page_navigate("https://www.snapchat.com/web/")
   }
-  const ident = await sazumi_read_app_identity(sazumi_switch.sessionId)
-  const cookies = (await sazumi_cdp_call("Storage.getCookies", { browserContextId: sazumi_switch.browserContextId })).cookies || []
-  const jar = {}
-  for (const c of cookies) {
-    if (/snapchat\.com/.test(c.domain) && c.value) {
-      jar[c.domain] = jar[c.domain] || {}
-      jar[c.domain][c.name] = c.value
-    }
+  let last = ""
+  let stable = 0
+  let cookies = []
+  for (let i = 0; i < 20; i++) {
+    await sazumi_sleep(1000)
+    try { info = await sazumi_page_inspect() } catch { continue }
+    cookies = (await sazumi_cdp_call("Storage.getCookies", { browserContextId: sazumi_switch.browserContextId })).cookies || []
+    const auth = cookies.filter((c) => c.name === "__Host-sc-a-auth-session" && c.value).map((c) => c.value).join("|")
+    const ready = /^https:\/\/www\.snapchat\.com\/web/.test(info.url) && Boolean(auth)
+    if (ready && auth === last) stable++
+    else stable = 0
+    last = auth
+    if (stable >= 3) return cookies
   }
+  return cookies
+}
+
+async function sazumi_switch_finish() {
+  sazumi_switch_set("pending", "Login berhasil, mengambil sesi dari browser engine...")
+  const cookies = await sazumi_settle_cookies()
+  const ident = await sazumi_read_app_identity(sazumi_switch.sessionId)
+  const cdpTok = await sazumi_read_page_token(sazumi_switch.sessionId)
+  const jar = sazumi_cookie_jar(cookies)
   const hasScAt = Object.values(jar).some((m) => m.sc_at)
   const hasAuth = Object.values(jar).some((m) => m["__Host-sc-a-auth-session"])
   if (!hasScAt || !hasAuth) {
@@ -1246,17 +1280,39 @@ async function sazumi_switch_finish() {
     return
   }
   const conv = String(ident.conv || "")
-  const b64 = Buffer.from(JSON.stringify({ uid, cookies: jar }), "utf8").toString("base64")
-  const updates = { SNAP_SESSION_B64: b64, SNAP_USER_ID: uid }
+  const session = { uid, cookies: jar }
+  if (cdpTok) session.tok = cdpTok
+  const updates = { SNAP_SESSION_B64: Buffer.from(JSON.stringify(session), "utf8").toString("base64"), SNAP_USER_ID: uid }
   if (conv) updates.SNAP_MYAI_CONV = conv
-  await sazumi_sync_default_context(cookies)
   sazumi_write_env(updates)
-  try {
-    const def = await sazumi_default_page_session()
-    await sazumi_cdp_call("Page.navigate", { url: "https://www.snapchat.com/web/" }, def.sessionId)
-    try { await sazumi_cdp_call("Target.detachFromTarget", { sessionId: def.sessionId }) } catch {}
-  } catch {}
+  sazumi_sync_botgua_env(updates)
   await sazumi_switch_dispose()
+  await sazumi_close_snapchat_pages()
+  let refreshed = false
+  try {
+    const res = await fetch("http://127.0.0.1:" + sazumi_bridge_port + "/refresh_browserless", { method: "POST" })
+    const data = await res.json().catch(() => ({}))
+    refreshed = Boolean(res.ok && data.ok)
+  } catch {}
+  if (!refreshed && cdpTok) {
+    try {
+      await fetch("http://127.0.0.1:" + sazumi_bridge_port + "/config", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ tok: cdpTok, uid, persist: true })
+      })
+    } catch {}
+  }
+  const saved = {}
+  for (const key of ["SNAP_SESSION_B64", "SNAP_USER_ID", "SNAP_MYAI_CONV"]) {
+    if (process.env[key]) saved[key] = process.env[key]
+  }
+  try {
+    const envPath = path.join(sazumi_dir, ".env")
+    const values = parseEnv(fs.readFileSync(envPath, "utf8"))
+    if (values.SNAP_SESSION_B64) saved.SNAP_SESSION_B64 = values.SNAP_SESSION_B64
+  } catch {}
+  sazumi_sync_botgua_env(saved)
   sazumi_ctx.uid = uid
   sazumi_ctx.uidBytes = sazumi_uuid_bytes(uid)
   sazumi_ctx.convVersion = 0n
