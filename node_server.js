@@ -780,7 +780,7 @@ async function sazumi_locate(kind, selector) {
 }
 
 function sazumi_locate_source(kind, selector) {
-  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+  const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" }
   let els = []
   if (kind === "selector") {
     const el = [...document.querySelectorAll(selector)].find(vis)
@@ -794,8 +794,11 @@ function sazumi_locate_source(kind, selector) {
       if (el) els = [el]
     }
   } else if (kind === "submit") {
-    const btns = [...document.querySelectorAll("button")].filter(vis).filter((b) => !b.disabled)
-    const b = btns.find((x) => x.type === "submit") || btns.find((x) => /next|log in|login|verify|submit|continue|confirm|lanjut|masuk|verifikasi/i.test(x.innerText || ""))
+    const label = (el) => (el.innerText || el.value || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim()
+    const soft = /next|log in|login|verify|submit|continue|confirm|lanjut|masuk|verifikasi/i
+    const exact = /^(next|log in|login|verify|submit|continue|confirm|lanjut|masuk|verifikasi)$/i
+    const nodes = [...document.querySelectorAll('button,[role="button"],input[type=submit],input[type=button]')].filter((b) => vis(b) && !b.disabled)
+    const b = nodes.find((x) => x.type === "submit") || nodes.find((x) => exact.test(label(x))) || nodes.find((x) => soft.test(label(x)))
     if (b) els = [b]
   }
   if (!els.length) return null
@@ -905,12 +908,39 @@ async function sazumi_fill_code(value) {
   return sazumi_human_fill("code", "", value, "code")
 }
 
-async function sazumi_click_submit() {
-  await sazumi_sleep(sazumi_rand(500, 1200))
-  const spots = await sazumi_locate("submit", "")
-  if (spots) {
-    await sazumi_mouse_click(spots[0].x, spots[0].y)
-    sazumi_switch_debug("submit method=mouse x=" + Math.round(spots[0].x) + " y=" + Math.round(spots[0].y))
+function submitClickSource() {
+  const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" }
+  const label = (el) => (el.innerText || el.value || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim()
+  const soft = /next|log in|login|verify|submit|continue|confirm|lanjut|masuk|verifikasi/i
+  const exact = /^(next|log in|login|verify|submit|continue|confirm|lanjut|masuk|verifikasi)$/i
+  const nodes = [...document.querySelectorAll('button,[role="button"],input[type=submit],input[type=button]')].filter((b) => vis(b) && !b.disabled)
+  const el = nodes.find((x) => x.type === "submit") || nodes.find((x) => exact.test(label(x))) || nodes.find((x) => soft.test(label(x)))
+  if (!el) {
+    const form = document.querySelector("form")
+    if (form && typeof form.requestSubmit === "function") {
+      form.requestSubmit()
+      return { method: "form", x: 0, y: 0, text: "" }
+    }
+    return null
+  }
+  el.scrollIntoView({ block: "center", inline: "center" })
+  const r = el.getBoundingClientRect()
+  try { el.focus({ preventScroll: true }) } catch {}
+  el.click()
+  return { method: "dom", x: r.left + r.width / 2, y: r.top + r.height / 2, text: label(el).slice(0, 40) }
+}
+
+async function clickSubmit() {
+  await sazumi_sleep(sazumi_rand(400, 900))
+  await sazumi_input_prepare()
+  const hit = await sazumi_page_eval("(" + submitClickSource.toString() + ")()")
+  if (hit && Number(hit.x) > 0 && Number(hit.y) > 0) {
+    await sazumi_mouse_click(hit.x, hit.y)
+    sazumi_switch_debug("submit method=" + hit.method + " text=" + JSON.stringify(hit.text || "") + " x=" + Math.round(hit.x) + " y=" + Math.round(hit.y))
+    return true
+  }
+  if (hit && hit.method === "form") {
+    sazumi_switch_debug("submit method=form")
     return true
   }
   await sazumi_press_key("Enter", "Enter", 13, 0, "\r")
@@ -918,12 +948,12 @@ async function sazumi_click_submit() {
   return true
 }
 
-async function sazumi_wait_change(prevKey, timeoutMs) {
+async function waitStepChange(prevKey, timeoutMs) {
   const end = Date.now() + timeoutMs
   let last = null
   let stable = 0
   while (Date.now() < end) {
-    await sazumi_sleep(1200)
+    await sazumi_sleep(800)
     let info
     try { info = await sazumi_page_inspect() } catch { continue }
     const c = sazumi_classify(info)
@@ -931,13 +961,37 @@ async function sazumi_wait_change(prevKey, timeoutMs) {
     if (key !== prevKey) {
       if (last === key) stable++
       else { last = key; stable = 1 }
-      if (stable >= 2 || c.state === "logged_in") return { info, c }
+      if (stable >= 2 || c.state === "logged_in" || c.state === "captcha") return { info, c }
     } else if (c.state === "password" && c.error) {
       return { info, c }
     }
   }
   const info = await sazumi_page_inspect()
   return { info, c: sazumi_classify(info) }
+}
+
+async function submitAndWait(prevKey, timeoutMs) {
+  await clickSubmit()
+  const firstBudget = Math.min(7000, Math.max(3500, Math.floor(timeoutMs / 4)))
+  const first = await waitStepChange(prevKey, firstBudget)
+  if (first.c.state + "|" + first.info.url !== prevKey) return first
+  sazumi_switch_debug("submit retry=enter after stuck on " + prevKey)
+  const spots = await sazumi_locate("selector", "#username, input[name=accountIdentifier], #password, input[type=password]")
+  if (spots) {
+    await sazumi_mouse_click(spots[0].x, spots[0].y)
+    await sazumi_sleep(sazumi_rand(120, 280))
+  }
+  await sazumi_press_key("Enter", "Enter", 13, 0, "\r")
+  const left = Math.max(8000, timeoutMs - firstBudget)
+  return waitStepChange(prevKey, left)
+}
+
+async function sazumi_click_submit() {
+  return clickSubmit()
+}
+
+async function sazumi_wait_change(prevKey, timeoutMs) {
+  return waitStepChange(prevKey, timeoutMs)
 }
 
 async function sazumi_switch_dispose() {
@@ -1176,8 +1230,7 @@ async function sazumi_switch_advance(result) {
         return
       }
       const before = "password|" + info.url
-      await sazumi_click_submit()
-      const next = await sazumi_wait_change(before, 30000)
+      const next = await submitAndWait(before, 30000)
       if (next.c.state === "password") {
         const err = sazumi_error_text(next.info)
         if (err) {
@@ -1220,9 +1273,8 @@ async function sazumi_switch_start(identifier, password) {
     if (!filled) throw new Error("username tidak bisa diisi")
     sazumi_switch.password = password
     const info = await sazumi_page_inspect()
-    await sazumi_click_submit()
     sazumi_switch_set("pending", "Username terkirim, menunggu halaman berikutnya...")
-    const next = await sazumi_wait_change("username|" + info.url, 30000)
+    const next = await submitAndWait("username|" + info.url, 30000)
     await sazumi_switch_advance(next)
   } catch (e) {
     sazumi_switch_set("error", "Gagal menjalankan login di browser engine: " + String(e && e.message ? e.message : e))
@@ -1255,9 +1307,8 @@ async function sazumi_switch_answer(field, value) {
         return
       }
     }
-    await sazumi_click_submit()
     sazumi_switch_set("pending", "Memeriksa jawaban di browser engine...")
-    const next = await sazumi_wait_change(before, 30000)
+    const next = await submitAndWait(before, 30000)
     if (field !== "password" && next.c.state === field) {
       const err = sazumi_error_text(next.info)
       sazumi_switch_set(field, err ? "Kode ditolak: " + err : "Kode belum diterima Snapchat. Periksa lalu kirim ulang.")
